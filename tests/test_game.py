@@ -216,3 +216,27 @@ def test_commentary_describes_a_factual_development_reason() -> None:
     board = chess.Board()
     move = chess.Move.from_uci("g1f3")
     assert factual_move_reason(board, move) == "I'm developing my knight away from its starting square."
+
+
+def test_legal_moves_request_uses_current_board() -> None:
+    game = session()
+    answer = game.process_message("What moves can I play?")
+    assert answer.startswith("Legal moves in this position:")
+    assert "e4" in answer
+    assert game.board.fen() == chess.STARTING_FEN
+
+
+def test_move_history_is_derived_from_actual_moves() -> None:
+    game = session()
+    game.process_message("e4")
+    history = game.move_history_text()
+    assert history.startswith("Move history:")
+    assert "1. e4" in history
+
+
+def test_user_can_replace_invalid_move_with_legal_move_even_after_saying_i_dont_care() -> None:
+    game = session()
+    game.process_message("Pawn to e5")
+    game.process_message("I don't care, I'll make a legal move: e4")
+    assert game.pending_illegal_attempt is None
+    assert len(game.board.move_stack) == 2
