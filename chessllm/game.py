@@ -75,10 +75,15 @@ def _promotion_code(value: str | None) -> int | None:
 def _check_candidate(board: chess.Board, move: chess.Move, attempt: str) -> MoveParseResult:
     if move in board.legal_moves:
         return MoveParseResult(move, "legal", attempt)
-    if move in board.pseudo_legal_moves:
+    source_piece = board.piece_at(move.from_square)
+    if source_piece is None:
+        reason = f"There is no piece on {chess.square_name(move.from_square)}."
+    elif source_piece.color != board.turn:
+        reason = "That piece belongs to the other side; it is not your turn to move it."
+    elif move in board.pseudo_legal_moves:
         reason = "That move would leave your king in check."
     else:
-        reason = "That piece cannot make that move from the current position."
+        reason = f"That {piece_name(source_piece.piece_type)} cannot move that way from this square."
     return MoveParseResult(None, "illegal", attempt, reason)
 
 
@@ -247,7 +252,16 @@ class GameSession:
                 coordinate_claim = SOURCE_DEST_RE.search(message)
                 if natural_claim:
                     claimed_target = chess.parse_square(natural_claim.group("dst").lower())
-                    candidate_matches = invalid_candidate.to_square == claimed_target
+                    claimed_piece_word = natural_claim.group("piece").lower()
+                    claimed_piece_type = PIECE_WORDS.get(
+                        claimed_piece_word, PIECE_LETTERS.get(claimed_piece_word)
+                    )
+                    candidate_source_piece = position.piece_at(invalid_candidate.from_square)
+                    candidate_matches = (
+                        invalid_candidate.to_square == claimed_target
+                        and candidate_source_piece is not None
+                        and candidate_source_piece.piece_type == claimed_piece_type
+                    )
                 elif coordinate_claim:
                     claimed_source = chess.parse_square(coordinate_claim.group("src").lower())
                     claimed_target = chess.parse_square(coordinate_claim.group("dst").lower())
@@ -325,6 +339,8 @@ class GameSession:
             selector_failed = True
         raw_candidate = candidate
 
+        if candidate is None:
+            selector_failed = True
         if isinstance(candidate, str):
             try:
                 candidate = chess.Move.from_uci(candidate.strip())
