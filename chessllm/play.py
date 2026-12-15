@@ -79,6 +79,9 @@ def main() -> None:
                 continue
             if command == "/reset":
                 session.reset()
+                if human_color == chess.BLACK:
+                    opening = session._play_ai_reply(None)
+                    print(f"ChessLLM: {opening}")
                 print(session.board)
                 continue
             if not message:
