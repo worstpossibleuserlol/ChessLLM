@@ -424,6 +424,8 @@ class GameSession:
             self.last_ai_position.pop()
             self.last_ai_move = replacement
             self.last_ai_invalid_candidate = None
+        self.resigned_by = None
+        self.draw_claimed = False
             return self.dialogue.ai_move_error(description)
 
         if reported.status == "legal" and reported.move != self.last_ai_move:
@@ -550,7 +552,7 @@ class GameSession:
             suggestion = self.selector(self.board.copy(stack=True), legal)
             if isinstance(suggestion, str):
                 suggestion = chess.Move.from_uci(suggestion.strip())
-        except (ValueError, chess.engine.EngineError, Exception):
+        except Exception:
             return "I couldn't get a verified hint right now. Your position has not changed."
         if suggestion not in legal:
             return "The engine returned an unverified hint, so I won't recommend it. The board has not changed."
