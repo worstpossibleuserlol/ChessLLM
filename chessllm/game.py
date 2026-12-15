@@ -68,7 +68,7 @@ class MoveSelector(Protocol):
 
 PIECE_PATTERN = r"(?:pawn|knight|bishop|rook|queen|king|[pnbrqk])"
 CAPTURE_RE = re.compile(
-    rf"\\b(?P<attacker>{PIECE_PATTERN})\\s+(?:takes?|captures?|capture|x)\\s+"
+    rf"\b(?P<attacker>{PIECE_PATTERN})\\s+(?:takes?|captures?|capture|x)\\s+"
     rf"(?:(?:my|your|the)\\s+)?(?P<victim>{PIECE_PATTERN})"
     rf"(?:\\s+(?:on|at)\\s+(?P<victim_sq>{SQUARE}))?"
     rf"(?:\\s+by\\s+(?:(?:my|your|the)\\s+)?(?P<by_piece>{PIECE_PATTERN})"
@@ -76,16 +76,16 @@ CAPTURE_RE = re.compile(
     re.I,
 )
 CAPTURE_FROM_RE = re.compile(
-    rf"\\b(?P<attacker>{PIECE_PATTERN})\\s+from\\s+(?P<attacker_sq>{SQUARE})"
-    rf"\\s+(?:takes?|captures?|capture)\\s+(?:(?:my|your|the)\\s+)?"
+    rf"\b(?P<attacker>{PIECE_PATTERN})\\s+from\\s+(?P<attacker_sq>{SQUARE})"
+    rf"\s+(?:takes?|captures?|capture)\\s+(?:(?:my|your|the)\\s+)?"
     rf"(?P<victim>{PIECE_PATTERN})(?:\\s+(?:on|at)\\s+(?P<victim_sq>{SQUARE}))?",
     re.I,
 )
 REVERSED_CAPTURE_RE = re.compile(
-    rf"\\b(?:take|takes|capture|captures)\\s+(?:my|the)\\s+"
+    rf"\b(?:take|takes|capture|captures)\\s+(?:my|the)\\s+"
     rf"(?P<victim>{PIECE_PATTERN})\\s+(?:on|at)\\s+(?P<victim_sq>{SQUARE})"
-    rf"\\s+by\\s+(?:your|the)\\s+(?P<attacker>{PIECE_PATTERN})"
-    rf"\\s+(?:on|from)\\s+(?P<attacker_sq>{SQUARE})",
+    rf"\s+by\\s+(?:your|the)\\s+(?P<attacker>{PIECE_PATTERN})"
+    rf"\s+(?:on|from)\\s+(?P<attacker_sq>{SQUARE})",
     re.I,
 )
 
@@ -169,8 +169,6 @@ def _check_candidate(board: chess.Board, move: chess.Move, attempt: str) -> Move
         reason = "That piece belongs to the other side; it is not your turn to move it."
     elif move in board.pseudo_legal_moves:
         reason = "That move would leave your king in check."
-    elif source_piece.color != board.turn:
-        reason = "That piece belongs to the other side; it is not your turn to move it."
     else:
         reason = f"That {piece_name(source_piece.piece_type)} cannot move that way from this square."
     return MoveParseResult(None, "illegal", attempt, reason)
@@ -571,7 +569,7 @@ class GameSession:
 
         text = message.strip().lower()
         number = re.fullmatch(
-            r"(?:option\\s*)?(?:number\\s*)?(\\d+|first|second|third|fourth|fifth)(?:\\s+one)?[.!]?",
+            r"(?:option\s*)?(?:number\\s*)?(\d+|first|second|third|fourth|fifth)(?:\s+one)?[.!]?",
             text,
         )
         if number:
