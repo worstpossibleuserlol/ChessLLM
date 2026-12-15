@@ -27,12 +27,18 @@ def main() -> None:
     args = parser.parse_args()
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    config = ModelConfig.from_json(args.config)
     checkpoint = torch.load(args.checkpoint, map_location="cpu", weights_only=False)
+    saved_config = checkpoint.get("config")
+    config = ModelConfig(**saved_config) if saved_config else ModelConfig.from_json(args.config)
+    tokenizer = load_tokenizer(args.tokenizer)
+    if tokenizer.get_vocab_size() != config.vocab_size:
+        raise ValueError(
+            "Tokenizer vocabulary does not match the checkpoint. Use the tokenizer "
+            "that was saved with this model."
+        )
     model = ChessLLM(config)
     model.load_state_dict(checkpoint["model"])
     model.to(device).eval()
-    tokenizer = load_tokenizer(args.tokenizer)
     eos_id = tokenizer.token_to_id("<eos>")
     history = SYSTEM_PROMPT
     print("ChessLLM loaded. Type /exit to quit.")
