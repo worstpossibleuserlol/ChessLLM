@@ -12,6 +12,7 @@ dependencies = [
   "torch>=2.2",
   "tokenizers>=0.19",
   "tqdm>=4.66",
+  "chess>=1.11.2,<2.0",
 ]
 
 [project.optional-dependencies]
