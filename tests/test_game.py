@@ -193,3 +193,26 @@ def test_wrong_challenge_does_not_make_controller_admit_a_false_error() -> None:
     answer = game.process_message("Hey! Pawn to f5 is illegal!")
     assert "is legal in that position" in answer.lower()
     assert "sorry" not in answer.lower()
+
+
+def test_invalid_ai_candidate_challenge_must_match_piece_and_destination() -> None:
+    def bad_selector(board, legal_moves):
+        return chess.Move.from_uci("f7f4")
+
+    game = GameSession(
+        bad_selector,
+        dialogue=ChessDialogue(random.Random(21)),
+    )
+    game.process_message("e4")
+    # The bad suggestion was a pawn move to f4. A different piece claim must not
+    # trick the controller into admitting the wrong candidate.
+    answer = game.process_message("Hey! Knight to f4 is illegal!")
+    assert "did not play it" in answer.lower() or "actual move" in answer.lower()
+
+
+def test_commentary_describes_a_factual_development_reason() -> None:
+    from chessllm.dialogue import factual_move_reason
+
+    board = chess.Board()
+    move = chess.Move.from_uci("g1f3")
+    assert factual_move_reason(board, move) == "I'm developing my knight away from its starting square."
