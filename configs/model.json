@@ -1,0 +1,11 @@
+{
+  "model_name": "ChessLLM-150M",
+  "vocab_size": 16384,
+  "max_seq_len": 2048,
+  "d_model": 896,
+  "n_layers": 12,
+  "n_heads": 14,
+  "ffn_dim": 3712,
+  "dropout": 0.0,
+  "tie_embeddings": false
+}
