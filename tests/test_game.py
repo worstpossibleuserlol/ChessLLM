@@ -243,7 +243,7 @@ def test_user_can_replace_invalid_move_with_legal_move_even_after_saying_i_dont_
 
 
 def two_pawn_capture_position() -> chess.Board:
-    return chess.Board("7k/8/8/1P3P2/p3p3/8/8/7K w - - 0 1")
+    return chess.Board("7k/8/8/1p3p2/P3P3/8/8/7K b - - 0 1")
 
 
 def test_ambiguous_pawn_takes_pawn_lists_real_legal_options() -> None:
@@ -256,6 +256,7 @@ def test_ambiguous_capture_prompts_and_accepts_option_number() -> None:
     game = GameSession(
         choose_first_legal,
         board=two_pawn_capture_position(),
+        human_color=chess.BLACK,
         dialogue=ChessDialogue(random.Random(30)),
     )
     prompt = game.process_message("Pawn takes pawn")
@@ -284,7 +285,7 @@ def test_reversed_capture_wording_is_unambiguous() -> None:
 
 
 def test_capture_clarification_can_be_cancelled_without_moving() -> None:
-    game = GameSession(choose_first_legal, board=two_pawn_capture_position())
+    game = GameSession(choose_first_legal, human_color=chess.BLACK, board=two_pawn_capture_position())
     game.process_message("Pawn takes pawn")
     before = game.board.fen()
     answer = game.process_message("cancel")
