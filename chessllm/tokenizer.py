@@ -30,6 +30,30 @@ def _new_bpe_tokenizer(vocab_size: int) -> tuple[Tokenizer, trainers.BpeTrainer]
     return tokenizer, trainer
 
 
+def _pad_vocabulary(tokenizer: Tokenizer, vocab_size: int) -> None:
+    """Reserve unused special-token IDs so model and tokenizer sizes stay aligned."""
+    current_size = tokenizer.get_vocab_size()
+    if current_size > vocab_size:
+        raise ValueError(
+            f"Tokenizer produced {current_size} tokens, more than the requested {vocab_size}."
+        )
+    unused_tokens = [
+        f"<|unused_vocab_{index:05d}|>"
+        for index in range(vocab_size - current_size)
+    ]
+    if unused_tokens:
+        tokenizer.add_special_tokens(unused_tokens)
+    if tokenizer.get_vocab_size() != vocab_size:
+        raise RuntimeError("Could not align tokenizer vocabulary to the requested size.")
+
+
+def _save(tokenizer: Tokenizer, output_path: str) -> Tokenizer:
+    path = Path(output_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tokenizer.save(str(path))
+    return tokenizer
+
+
 def train_tokenizer(
     text_files: list[str], output_path: str, vocab_size: int = 16384
 ) -> Tokenizer:
@@ -38,10 +62,8 @@ def train_tokenizer(
         raise ValueError("Provide at least one training text file")
     tokenizer, trainer = _new_bpe_tokenizer(vocab_size)
     tokenizer.train(text_files, trainer)
-    path = Path(output_path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tokenizer.save(str(path))
-    return tokenizer
+    _pad_vocabulary(tokenizer, vocab_size)
+    return _save(tokenizer, output_path)
 
 
 def train_tokenizer_from_jsonl(
@@ -72,10 +94,8 @@ def train_tokenizer_from_jsonl(
 
     tokenizer, trainer = _new_bpe_tokenizer(vocab_size)
     tokenizer.train_from_iterator(text_records(), trainer=trainer)
-    path = Path(output_path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tokenizer.save(str(path))
-    return tokenizer
+    _pad_vocabulary(tokenizer, vocab_size)
+    return _save(tokenizer, output_path)
 
 
 def load_tokenizer(path: str) -> Tokenizer:
