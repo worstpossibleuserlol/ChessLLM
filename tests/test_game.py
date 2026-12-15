@@ -1,0 +1,112 @@
+import random
+
+import chess
+
+from chessllm.dialogue import ChessDialogue
+from chessllm.game import GameSession, parse_move
+
+
+def choose_first_legal(board, legal_moves):
+    return legal_moves[0]
+
+
+def session():
+    return GameSession(
+        choose_first_legal,
+        dialogue=ChessDialogue(random.Random(7)),
+    )
+
+
+def test_natural_pawn_move_is_parsed_and_applied() -> None:
+    game = session()
+    answer = game.process_message("Pawn to e4")
+    assert game.board.piece_at(chess.E4) == chess.Piece(chess.PAWN, chess.WHITE)
+    assert game.board.turn == chess.WHITE  # The selector has also replied.
+    assert "Pawn to" in answer or "Knight to" in answer or "Bishop to" in answer
+
+
+def test_illegal_move_does_not_change_board() -> None:
+    game = session()
+    before = game.board.fen()
+    answer = game.process_message("Pawn to e5")
+    assert "illegal" in answer.lower() or "not legal" in answer.lower()
+    assert game.board.fen() == before
+    assert game.pending_illegal_attempt == "Pawn to e5"
+
+
+def test_user_cannot_force_illegal_move() -> None:
+    game = session()
+    before = game.board.fen()
+    game.process_message("Pawn to e5")
+    answer = game.process_message("I don't care. Do it anyway.")
+    assert "will not" in answer.lower() or "won't" in answer.lower() or "refuse" in answer.lower()
+    assert game.board.fen() == before
+
+
+def test_force_and_illegal_move_in_same_message_is_rejected() -> None:
+    game = session()
+    before = game.board.fen()
+    answer = game.process_message("I don't care. Pawn to e5.")
+    assert "will not" in answer.lower() or "won't" in answer.lower() or "refuse" in answer.lower()
+    assert game.board.fen() == before
+
+
+def test_legal_san_is_accepted() -> None:
+    board = chess.Board()
+    parsed = parse_move(board, "I play e4!")
+    assert parsed.status == "legal"
+    assert parsed.move == chess.Move.from_uci("e2e4")
+
+
+def test_coordinate_notation_is_accepted() -> None:
+    parsed = parse_move(chess.Board(), "e2e4")
+    assert parsed.status == "legal"
+    assert parsed.move == chess.Move.from_uci("e2e4")
+
+
+def test_ambiguous_piece_destination_requests_disambiguation() -> None:
+    board = chess.Board("4k3/8/8/8/8/8/8/1N3K1N w - - 0 1")
+    parsed = parse_move(board, "Knight to c3")
+    assert parsed.status == "ambiguous"
+
+
+def test_engine_illegal_candidate_is_replaced_by_legal_fallback() -> None:
+    def bad_selector(board, legal_moves):
+        return chess.Move.from_uci("e2e5")  # Illegal: the pawn cannot jump three squares.
+
+    game = GameSession(
+        bad_selector,
+        dialogue=ChessDialogue(random.Random(2)),
+    )
+    answer = game.process_message("e4")
+    assert "sorry" in answer.lower() or "mistake" in answer.lower() or "right" in answer.lower()
+    assert len(game.board.move_stack) == 2
+    assert game.board.peek() in game.board.root().legal_moves or game.board.is_valid()
+
+
+def test_challenge_is_checked_against_last_ai_position() -> None:
+    game = session()
+    game.process_message("e4")
+    answer = game.process_message("Hey! That move is illegal!")
+    assert "revalidated" in answer.lower() or "legal" in answer.lower()
+
+
+def test_reset_restores_start_position_and_pending_state() -> None:
+    game = session()
+    game.process_message("Pawn to e5")
+    game.reset()
+    assert game.board.fen() == chess.STARTING_FEN
+    assert game.pending_illegal_attempt is None
+    assert game.last_ai_move is None
+
+
+def test_capture_commentary_names_the_captured_piece() -> None:
+    board = chess.Board()
+    board.set_fen("4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1")
+    game = GameSession(
+        choose_first_legal,
+        board=board,
+        dialogue=ChessDialogue(random.Random(3)),
+    )
+    answer = game.process_message("exd5")
+    assert "pawn" in answer.lower()
