@@ -156,7 +156,7 @@ def test_selector_failure_uses_explicit_safe_fallback_dialogue() -> None:
 
 
 def test_ai_capture_dialogue_names_opponent_piece() -> None:
-    board = chess.Board("4k3/8/8/3p4/8/8/8/3QK3 w - - 0 1")
+    board = chess.Board("4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1")
 
     def capture_selector(position, legal_moves):
         capture = next((m for m in legal_moves if position.is_capture(m)), None)
@@ -167,5 +167,5 @@ def test_ai_capture_dialogue_names_opponent_piece() -> None:
         board=board,
         dialogue=ChessDialogue(random.Random(8)),
     )
-    answer = game.process_message("Qxd5")
+    answer = game.process_message("Kf2")
     assert "pawn" in answer.lower()
