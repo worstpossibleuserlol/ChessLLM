@@ -12,7 +12,7 @@ from torch.utils.data import Dataset, DataLoader
 from tqdm import tqdm
 
 from chessllm.model import ChessLLM, ModelConfig
-from chessllm.tokenizer import load_tokenizer, train_tokenizer
+from chessllm.tokenizer import load_tokenizer, train_tokenizer_from_jsonl
 
 
 class TokenBlockDataset(Dataset):
@@ -64,14 +64,21 @@ def main() -> None:
     torch.manual_seed(args.seed)
     config = ModelConfig.from_json(args.config)
     if not Path(args.tokenizer).exists():
-        train_tokenizer([args.data], args.tokenizer, config.vocab_size)
+        train_tokenizer_from_jsonl(args.data, args.tokenizer, config.vocab_size)
     tokenizer = load_tokenizer(args.tokenizer)
-    if tokenizer.get_vocab_size() != config.vocab_size:
+    actual_vocab_size = tokenizer.get_vocab_size()
+    if actual_vocab_size > config.vocab_size:
         raise ValueError(
-            f"Tokenizer has {tokenizer.get_vocab_size()} tokens but the model config "
-            f"expects {config.vocab_size}. Use a sufficiently large corpus or update "
-            "configs/model.json before training."
+            f"Tokenizer has {actual_vocab_size} tokens, exceeding the configured "
+            f"vocabulary size of {config.vocab_size}."
         )
+    # BPE vocab_size is a maximum; small corpora may produce fewer tokens.
+    # Match the embedding table to the tokenizer actually saved on disk.
+    config.vocab_size = actual_vocab_size
+    if args.seq_len < 2 or args.seq_len > config.max_seq_len:
+        raise ValueError(f"--seq-len must be between 2 and {config.max_seq_len}")
+    if args.steps < 1 or args.batch_size < 1 or args.save_every < 1:
+        raise ValueError("--steps, --batch-size, and --save-every must be positive")
     dataset = TokenBlockDataset(args.data, args.tokenizer, args.seq_len)
     loader = DataLoader(dataset, batch_size=args.batch_size, shuffle=True, drop_last=True)
     if len(loader) == 0:
