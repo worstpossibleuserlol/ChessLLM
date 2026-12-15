@@ -38,7 +38,7 @@ class UciMoveSelector:
         hash_mb: int | None,
     ) -> str:
         options = self.engine.options
-        settings: dict[str, int | bool] = []
+        settings: dict[str, int | bool] = {}
         notes: list[str] = []
 
         if target_elo > 0:
@@ -84,7 +84,7 @@ class UciMoveSelector:
         if settings:
             try:
                 self.engine.configure(settings)
-            except (chess.engine.EngineError, ValueError) as exc:
+            except (chess.engine.EngineError, ValueError, TypeError) as exc:
                 notes.append(f"engine configuration failed: {exc}")
         return " ".join(notes) if notes else "Using the engine's default configuration."
 
@@ -115,11 +115,6 @@ def _start_game(
     print()
     if human_color == chess.BLACK:
         opening = session.play_engine_turn()
-        if tried_early_black_move:
-            print(
-                "ChessLLM: White always moves first, slick. This isn't "
-                "multi-dimensional chess. I'll open with a verified legal move."
-            )
         print(f"ChessLLM: {opening}")
         print(session.board)
     elif first_move:
