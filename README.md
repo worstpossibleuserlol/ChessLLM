@@ -62,12 +62,12 @@ python -m chessllm.play --engine /path/to/your/uci-engine
 
 Optional settings:
 
-- `--human white|black`: choose your color (default: white).
+- `--human ask|white|black`: use the welcome conversation or choose a side directly (default: ask).
 - `--think-time 1.0`: seconds per engine move (default: 1.0).
 - `--target-elo 2800`: request the engine's UCI Elo limit when supported; set to `0` to leave default engine strength unchanged.
 - `--threads N` and `--hash-mb N`: configure engine resources when supported.
 
-In the game, enter moves such as `e4`, `Nf3`, `e2e4`, or `Pawn to e4`.
+In the game, enter moves such as `e4`, `Nf3`, `e2e4`, `Pawn to e4`, or captures such as `Pawn takes pawn`. When multiple captures match, ChessLLM lists the actual pieces and squares and asks you to choose.
 
 Commands: `/help`, `/board`, `/fen`, `/legal`, `/history`, `/hint`, `/undo`, `/new`, `/draw`, `/resign`, and `/quit`. You can also ask in plain English, "What moves can I play?"
 
