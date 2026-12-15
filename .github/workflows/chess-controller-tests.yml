@@ -19,4 +19,4 @@ jobs:
       - name: Compile Python source
         run: python -m compileall -q chessllm
       - name: Run chess and tokenizer tests
-        run: python -m pytest -q tests/test_game.py tests/test_tokenizer.py
+        run: python -m pytest -q tests/test_game.py tests/test_tokenizer.py tests/test_onboarding.py
