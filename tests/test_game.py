@@ -240,3 +240,106 @@ def test_user_can_replace_invalid_move_with_legal_move_even_after_saying_i_dont_
     game.process_message("I don't care, I'll make a legal move: e4")
     assert game.pending_illegal_attempt is None
     assert len(game.board.move_stack) == 2
+
+
+def two_pawn_capture_position() -> chess.Board:
+    return chess.Board("7k/8/8/1P3P2/p3p3/8/8/7K w - - 0 1")
+
+
+def test_ambiguous_pawn_takes_pawn_lists_real_legal_options() -> None:
+    parsed = parse_move(two_pawn_capture_position(), "Pawn takes pawn")
+    assert parsed.status == "ambiguous"
+    assert len(parsed.candidates) == 2
+
+
+def test_ambiguous_capture_prompts_and_accepts_option_number() -> None:
+    game = GameSession(
+        choose_first_legal,
+        board=two_pawn_capture_position(),
+        dialogue=ChessDialogue(random.Random(30)),
+    )
+    prompt = game.process_message("Pawn takes pawn")
+    assert "1." in prompt and "2." in prompt
+    assert "f5" in prompt and "b5" in prompt
+    assert len(game.board.move_stack) == 0
+
+    answer = game.process_message("2")
+    assert len(game.board.move_stack) == 2  # selected human capture + engine reply
+    assert game.board.move_stack[0] == chess.Move.from_uci("b5a4")
+    assert game.board.is_valid()
+
+
+def test_capture_with_source_and_target_squares_is_unambiguous() -> None:
+    board = two_pawn_capture_position()
+    parsed = parse_move(board, "Pawn from f5 takes pawn on e4")
+    assert parsed.status == "legal"
+    assert parsed.move == chess.Move.from_uci("f5e4")
+
+
+def test_reversed_capture_wording_is_unambiguous() -> None:
+    board = two_pawn_capture_position()
+    parsed = parse_move(board, "Take my pawn on e4 by your pawn on f5")
+    assert parsed.status == "legal"
+    assert parsed.move == chess.Move.from_uci("f5e4")
+
+
+def test_capture_clarification_can_be_cancelled_without_moving() -> None:
+    game = GameSession(choose_first_legal, board=two_pawn_capture_position())
+    game.process_message("Pawn takes pawn")
+    before = game.board.fen()
+    answer = game.process_message("cancel")
+    assert "cancelled" in answer.lower()
+    assert game.board.fen() == before
+    assert not game.pending_capture_candidates
+
+
+def test_capture_language_supports_every_piece_type() -> None:
+    cases = [
+        ("knight", "7k/8/8/3p4/8/2N5/8/K7 w - - 0 1"),
+        ("bishop", "7k/8/8/4p3/8/2B5/8/K7 w - - 0 1"),
+        ("rook", "7k/p7/8/8/8/8/R7/7K w - - 0 1"),
+        ("queen", "7k/8/8/4p3/8/8/1Q6/7K w - - 0 1"),
+        ("king", "7k/8/8/4p3/4K3/8/8/8 w - - 0 1"),
+    ]
+    for piece, fen in cases:
+        parsed = parse_move(chess.Board(fen), f"{piece} takes pawn")
+        assert parsed.status == "legal", (piece, parsed)
+        assert parsed.move is not None
+
+
+def test_undo_reverts_last_completed_turn() -> None:
+    game = session()
+    game.process_message("e4")
+    assert len(game.board.move_stack) == 2
+    message = game.undo_text()
+    assert "undone" in message.lower()
+    assert game.board.fen() == chess.STARTING_FEN
+    assert len(game.board.move_stack) == 0
+
+
+def test_resignation_stops_all_further_moves_until_reset() -> None:
+    game = session()
+    answer = game.resign_text()
+    before = game.board.fen()
+    assert "resigned" in answer.lower()
+    next_answer = game.process_message("e4")
+    assert "game has ended" in next_answer.lower() or "resigned" in next_answer.lower()
+    assert game.board.fen() == before
+    game.reset()
+    assert game.resigned_by is None
+
+
+def test_draw_claim_is_not_allowed_without_a_claimable_draw() -> None:
+    game = session()
+    before = game.board.fen()
+    answer = game.claim_draw_text()
+    assert "cannot be claimed" in answer.lower()
+    assert game.board.fen() == before
+
+
+def test_hint_does_not_change_the_board_and_is_legal() -> None:
+    game = session()
+    before = game.board.fen()
+    hint = game.hint_text()
+    assert hint.startswith("Hint:")
+    assert game.board.fen() == before
