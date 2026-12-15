@@ -175,6 +175,29 @@ AI_ERROR_LINES = [
     "You're correct. That suggestion was not playable. I'll use {replacement} as the legal move.",
 ]
 
+ENGINE_FALLBACK_LINES = [
+    "My move selector had a problem, so I'm using a move checked against the legal list: {replacement}.",
+    "I couldn't verify the engine's suggestion. I'll use this emergency legal move instead: {replacement}.",
+    "The move selector didn't return a usable move. The board-verified fallback is {replacement}.",
+    "I won't guess at an invalid engine response. Here's a legal fallback: {replacement}.",
+    "My move selection failed its check. I'll keep the game valid with {replacement}.",
+]
+
+AI_CAPTURE_LINES = [
+    "I took your {captured} with {reply}.",
+    "And now your {captured} is off the board — {reply}.",
+    "I managed to capture your {captured}. My move is {reply}.",
+    "Your {captured} is gone too. I'll play {reply}.",
+    "That's a capture of your {captured}: {reply}.",
+    "I spotted a capture on your {captured}. {reply}.",
+    "Your {captured} has been collected. My move: {reply}.",
+    "I answered by taking your {captured} with {reply}.",
+    "There goes your {captured}. I'll use {reply}.",
+    "A capture in return: your {captured} is taken by {reply}.",
+    "I found a legal capture of your {captured}. {reply}.",
+    "Your {captured} is now captured. I'll continue with {reply}.",
+]
+
 AMBIGUOUS_LINES = [
     "I found more than one legal move matching that description. Which piece or starting square did you mean?",
     "That description is ambiguous. Tell me the piece's starting square so I don't guess.",
@@ -253,6 +276,12 @@ class ChessDialogue:
 
     def ai_move_error(self, replacement: str) -> str:
         return self._pick(AI_ERROR_LINES, replacement=replacement)
+
+    def engine_fallback(self, replacement: str) -> str:
+        return self._pick(ENGINE_FALLBACK_LINES, replacement=replacement)
+
+    def ai_capture_reply(self, captured_piece: str, reply: str) -> str:
+        return self._pick(AI_CAPTURE_LINES, captured=captured_piece, reply=reply)
 
     def game_over(self, result: str) -> str:
         return self._pick(GAME_OVER_LINES, result=result)
