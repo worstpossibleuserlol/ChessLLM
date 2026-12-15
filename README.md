@@ -64,7 +64,7 @@ Optional settings:
 
 In the game, enter moves such as `e4`, `Nf3`, `e2e4`, or `Pawn to e4`.
 
-Commands: `/help`, `/board`, `/fen`, `/reset`, and `/quit`.
+Commands: `/help`, `/board`, `/fen`, `/legal` (show verified legal moves), `/history`, `/reset`, and `/quit`. You can also ask in plain English, "What moves can I play?"
 
 ### Illegal-move behavior
 
