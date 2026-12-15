@@ -65,7 +65,7 @@ def test_coordinate_notation_is_accepted() -> None:
 
 
 def test_ambiguous_piece_destination_requests_disambiguation() -> None:
-    board = chess.Board("4k3/8/8/8/8/8/8/1N3K1N w - - 0 1")
+    board = chess.Board("4k3/8/8/8/8/8/4N3/1N3K2 w - - 0 1")
     parsed = parse_move(board, "Knight to c3")
     assert parsed.status == "ambiguous"
 
@@ -110,3 +110,19 @@ def test_capture_commentary_names_the_captured_piece() -> None:
     )
     answer = game.process_message("exd5")
     assert "pawn" in answer.lower()
+
+
+def test_illegal_san_is_not_misreported_as_missing_move() -> None:
+    parsed = parse_move(chess.Board(), "e5")
+    assert parsed.status == "illegal"
+    assert parsed.move is None
+
+
+def test_corrected_move_clears_rejection_and_continues() -> None:
+    game = session()
+    before = game.board.fen()
+    game.process_message("Pawn to e5")
+    assert game.board.fen() == before
+    game.process_message("Pawn to e4")
+    assert game.pending_illegal_attempt is None
+    assert len(game.board.move_stack) == 2
