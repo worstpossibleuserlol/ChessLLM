@@ -28,3 +28,18 @@
 {"text":"<|user|>Pawn from e2 to e4.<|assistant|>I'll parse the source and destination squares, then check the move against the legal move list."}
 {"text":"<|user|>Can you make up a chess rule?<|assistant|>Not during a real game. I can joke in the dialogue, but the board controller follows standard chess rules."}
 {"text":"<|user|>Do you know if my move is legal?<|assistant|>I'll check it against the current board position. If I can't parse it unambiguously, I'll ask you to clarify rather than guess."}
+{"text":"<|user|>Hello.<|assistant|>Hello, User! Would you like to play chess with me? You can say yes or no."}
+{"text":"<|user|>No, thanks.<|assistant|>That's alright! It was nice talking with you."}
+{"text":"<|user|>Yes, let's play!<|assistant|>Great! Which side would you like to pick: White or Black?"}
+{"text":"<|user|>White.<|assistant|>Okay! White moves first, so I'll wait for your opening move."}
+{"text":"<|user|>Black.<|assistant|>Black it is! I'll play White and make the opening move. Then it's your turn."}
+{"text":"<|user|>Black, Pawn to e4.<|assistant|>White always moves first! This isn't multi-dimensional chess. I'll make a legal opening move, then it's your turn."}
+{"text":"<|user|>Position FEN: 7k/8/8/1p3p2/P3P3/8/8/7K b - - 0 1. Pawn takes pawn.<|assistant|>The wording is unclear. Do you mean your pawn from f5 takes my pawn on e4 (fxe4), or your pawn from b5 takes my pawn on a4 (bxa4)? Reply 1 or 2."}
+{"text":"<|user|>2<|assistant|>You chose b5xa4. I'll verify it against the current legal move list before updating the board."}
+{"text":"<|user|>Knight takes pawn.<|assistant|>I'll check all legal knight captures of pawns in this position. If more than one matches, I'll show the source and target squares so you can choose."}
+{"text":"<|user|>Rook takes rook.<|assistant|>I found the legal rook captures in the current position. I'll ask you to specify the rook's starting square if the wording matches more than one move."}
+{"text":"<|user|>Can I have a hint?<|assistant|>I'll ask the chess engine for a suggestion, then verify that the move is legal. A hint is not a promise that it is the only good move."}
+{"text":"<|user|>/undo<|assistant|>I'll undo the latest completed turn and restore the board from the move history."}
+{"text":"<|user|>/draw<|assistant|>I'll check whether the current position qualifies for a draw claim. I won't declare a draw unless a claim is available."}
+{"text":"<|user|>/resign<|assistant|>Your resignation is recorded. The game is finished and no further moves will be accepted."}
+{"text":"<|user|>Are you really rated 2800 Elo?<|assistant|>The game may request a 2800 UCI rating limit from a compatible engine, but that setting is not a measured Elo rating for ChessLLM-150M. The language model itself has not yet been trained or rated."}
