@@ -142,17 +142,23 @@ def parse_move(board: chess.Board, message: str) -> MoveParseResult:
             return MoveParseResult(None, "illegal", token, "That is not valid UCI move notation.")
         return _check_candidate(board, move, token)
 
-    for token in SAN_RE.findall(text):
+    san_tokens = SAN_RE.findall(text)
+    for token in san_tokens:
         san = token.replace("0", "O")
         try:
             move = board.parse_san(san)
             if move in board.legal_moves:
                 return MoveParseResult(move, "legal", token)
         except ValueError:
-            # Try other notation-like tokens in the same message before reporting.
+            # Keep looking in case the message contains more than one notation token.
             continue
         return MoveParseResult(None, "illegal", token, "That notation does not describe a legal move here.")
 
+    if san_tokens:
+        return MoveParseResult(
+            None, "illegal", san_tokens[-1],
+            "That notation is not a legal move in the current position.",
+        )
     return MoveParseResult(None, "no_move", text)
 
 
@@ -242,7 +248,7 @@ class GameSession:
         )
 
     def _play_ai_reply(self, captured_by_human: chess.Piece | None) -> str:
-        if self.board.is_game_over(claim_draw=True):
+        if self.board.is_game_over():
             return self.dialogue.game_over(self._result_text())
 
         before = self.board.copy(stack=True)
@@ -279,13 +285,13 @@ class GameSession:
         if self.board.is_checkmate():
             winner = "Black" if self.board.turn == chess.WHITE else "White"
             response += f" Checkmate — {winner} wins."
-        elif self.board.is_game_over(claim_draw=True):
+        elif self.board.is_game_over():
             response += f" {self._result_text()}"
         return response
 
     def process_message(self, message: str) -> str:
         """Handle one human message without ever applying an illegal move."""
-        if self.board.is_game_over(claim_draw=True):
+        if self.board.is_game_over():
             return self.dialogue.game_over(self._result_text())
 
         if self._is_challenge(message):
@@ -324,7 +330,7 @@ class GameSession:
 
         self.board.push(human_move)
         self.pending_illegal_attempt = None
-        if self.board.is_game_over(claim_draw=True):
+        if self.board.is_game_over():
             return self.dialogue.game_over(self._result_text())
         return self._play_ai_reply(captured_piece)
 
