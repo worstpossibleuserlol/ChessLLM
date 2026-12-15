@@ -53,7 +53,7 @@ def main() -> None:
         print("ChessLLM chess mode. Type /help, /board, /fen, /reset, or /quit.")
         print(session.board)
         if human_color == chess.BLACK:
-            opening = session._play_ai_reply(None)
+            opening = session.play_engine_turn()
             print(f"ChessLLM: {opening}")
             print(session.board)
 
@@ -69,7 +69,7 @@ def main() -> None:
                 break
             if command == "/help":
                 print("Send SAN (e4, Nf3), UCI (e2e4), or wording (Pawn to e4).")
-                print("Other commands: /board, /fen, /reset, /quit.")
+                print("Other commands: /board, /fen, /legal, /history, /reset, /quit.")
                 continue
             if command == "/board":
                 print(session.board)
@@ -77,10 +77,16 @@ def main() -> None:
             if command == "/fen":
                 print(session.board.fen())
                 continue
+            if command == "/legal":
+                print(session.legal_moves_text())
+                continue
+            if command == "/history":
+                print(session.move_history_text())
+                continue
             if command == "/reset":
                 session.reset()
                 if human_color == chess.BLACK:
-                    opening = session._play_ai_reply(None)
+                    opening = session.play_engine_turn()
                     print(f"ChessLLM: {opening}")
                 print(session.board)
                 continue
