@@ -72,7 +72,7 @@ def test_ambiguous_piece_destination_requests_disambiguation() -> None:
 
 def test_engine_illegal_candidate_is_replaced_by_legal_fallback() -> None:
     def bad_selector(board, legal_moves):
-        return chess.Move.from_uci("e2e5")  # Illegal: the pawn cannot jump three squares.
+        return chess.Move.from_uci("f7f4")  # Illegal: the black pawn cannot advance three squares.
 
     game = GameSession(
         bad_selector,
@@ -181,7 +181,7 @@ def test_challenge_to_specific_illegal_ai_candidate_gets_apology_and_correction(
     )
     game.process_message("e4")
     before = game.board.fen()
-    answer = game.process_message("Hey! Pawn to f5 is illegal!")
+    answer = game.process_message("Hey! Pawn to f4 is illegal!")
     assert "sorry" in answer.lower() or "mistake" in answer.lower() or "right" in answer.lower()
     assert "pawn to" in answer.lower() or "knight to" in answer.lower() or "bishop to" in answer.lower()
     assert game.board.fen() == before
@@ -191,5 +191,5 @@ def test_wrong_challenge_does_not_make_controller_admit_a_false_error() -> None:
     game = session()
     game.process_message("e4")
     answer = game.process_message("Hey! Pawn to f5 is illegal!")
-    assert "did not play it" in answer.lower() or "revalidated" in answer.lower()
+    assert "is legal in that position" in answer.lower()
     assert "sorry" not in answer.lower()
