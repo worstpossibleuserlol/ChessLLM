@@ -752,3 +752,5 @@ class GameSession:
         self.last_ai_move = None
         self.last_ai_position = None
         self.last_ai_invalid_candidate = None
+        self.resigned_by = None
+        self.draw_claimed = False
