@@ -325,6 +325,8 @@ class GameSession:
         self.last_ai_move: chess.Move | None = None
         self.last_ai_position: chess.Board | None = None
         self.last_ai_invalid_candidate: str | None = None
+        self.resigned_by: chess.Color | None = None
+        self.draw_claimed = False
 
     def _is_forcing(self, text: str) -> bool:
         lowered = text.lower().replace("’", "'")
@@ -335,6 +337,11 @@ class GameSession:
         return any(phrase in lowered for phrase in CHALLENGE_WORDS)
 
     def _result_text(self) -> str:
+        if self.resigned_by is not None:
+            winner = "Black" if self.resigned_by == chess.WHITE else "White"
+            return f"{'White' if self.resigned_by == chess.WHITE else 'Black'} resigned. {winner} wins."
+        if self.draw_claimed:
+            return "Draw agreed and claimed."
         if self.board.is_checkmate():
             winner = "White" if self.board.turn == chess.BLACK else "Black"
             return f"Checkmate. {winner} wins."
@@ -530,8 +537,66 @@ class GameSession:
             cursor.push(move)
         return "Move history: " + " ".join(entries)
 
+    def hint_text(self) -> str:
+        """Ask the selector for a legal suggestion without changing the board."""
+        if self.board.is_game_over() or self.draw_claimed or self.resigned_by is not None:
+            return self.dialogue.game_over(self._result_text())
+        if self.board.turn != self.human_color:
+            return "It's my turn. I'll make my move first."
+        legal = list(self.board.legal_moves)
+        if not legal:
+            return self.dialogue.game_over(self._result_text())
+        try:
+            suggestion = self.selector(self.board.copy(stack=True), legal)
+            if isinstance(suggestion, str):
+                suggestion = chess.Move.from_uci(suggestion.strip())
+        except (ValueError, chess.engine.EngineError, Exception):
+            return "I couldn't get a verified hint right now. Your position has not changed."
+        if suggestion not in legal:
+            return "The engine returned an unverified hint, so I won't recommend it. The board has not changed."
+        return f"Hint: {self.board.san(suggestion)} — {describe_move(self.board, suggestion)}. This is an engine suggestion, not a guarantee of the only good move."
+
+    def undo_text(self) -> str:
+        """Undo the latest completed turn without corrupting the move history."""
+        if not self.board.move_stack:
+            return "There are no moves to undo."
+        if self.last_ai_move is not None and self.board.peek() == self.last_ai_move:
+            self.board.pop()
+            if self.board.move_stack and self.board.turn != self.human_color:
+                self.board.pop()
+        else:
+            self.board.pop()
+        self.pending_capture_candidates = ()
+        self.pending_capture_fen = None
+        self.pending_illegal_attempt = None
+        self.last_ai_move = None
+        self.last_ai_position = None
+        self.last_ai_invalid_candidate = None
+        self.resigned_by = None
+        self.draw_claimed = False
+        return "The last move or turn has been undone. The board and move history are updated."
+
+    def resign_text(self) -> str:
+        if self.board.is_game_over() or self.draw_claimed or self.resigned_by is not None:
+            return self.dialogue.game_over(self._result_text())
+        self.resigned_by = self.human_color
+        return "You resigned. I'll record the result; no more moves will be accepted."
+
+    def claim_draw_text(self) -> str:
+        if self.board.is_game_over() or self.draw_claimed or self.resigned_by is not None:
+            return self.dialogue.game_over(self._result_text())
+        if self.board.can_claim_threefold_repetition():
+            self.draw_claimed = True
+            return "Draw claimed by threefold repetition."
+        if self.board.can_claim_fifty_moves():
+            self.draw_claimed = True
+            return "Draw claimed by the fifty-move rule."
+        return "A draw cannot be claimed in this position under the available claim rules."
+
     def play_engine_turn(self) -> str:
         """Play the engine's move when it is the engine side to move."""
+        if self.draw_claimed or self.resigned_by is not None:
+            return self.dialogue.game_over(self._result_text())
         if self.board.is_game_over():
             return self.dialogue.game_over(self._result_text())
         if self.board.turn == self.human_color:
@@ -606,7 +671,7 @@ class GameSession:
 
     def process_message(self, message: str) -> str:
         """Handle one human message without ever applying an illegal move."""
-        if self.board.is_game_over():
+        if self.board.is_game_over() or self.draw_claimed or self.resigned_by is not None:
             return self.dialogue.game_over(self._result_text())
 
         if self._is_challenge(message):
@@ -627,6 +692,10 @@ class GameSession:
             parsed = MoveParseResult(selected_capture, "legal", message)
         else:
             parsed = parse_move(self.board, message)
+            if self.pending_capture_candidates and message.strip().lower() in {"cancel", "never mind", "nevermind", "/cancel"}:
+                self.pending_capture_candidates = ()
+                self.pending_capture_fen = None
+                return "Capture choice cancelled. No move was made."
             if self.pending_capture_candidates and parsed.status == "ambiguous":
                 self.pending_capture_candidates = parsed.candidates
                 self.pending_capture_fen = self.board.fen()
