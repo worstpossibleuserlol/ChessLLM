@@ -126,3 +126,46 @@ def test_corrected_move_clears_rejection_and_continues() -> None:
     game.process_message("Pawn to e4")
     assert game.pending_illegal_attempt is None
     assert len(game.board.move_stack) == 2
+
+
+def test_selector_string_is_parsed_as_uci_and_checked() -> None:
+    def string_selector(board, legal_moves):
+        return board.uci(legal_moves[0])
+
+    game = GameSession(
+        string_selector,
+        dialogue=ChessDialogue(random.Random(4)),
+    )
+    game.process_message("e4")
+    assert len(game.board.move_stack) == 2
+    assert game.board.is_valid()
+
+
+def test_selector_failure_uses_explicit_safe_fallback_dialogue() -> None:
+    def broken_selector(board, legal_moves):
+        raise RuntimeError("test engine failure")
+
+    game = GameSession(
+        broken_selector,
+        dialogue=ChessDialogue(random.Random(9)),
+    )
+    answer = game.process_message("e4")
+    assert "selector" in answer.lower() or "fallback" in answer.lower() or "verify" in answer.lower()
+    assert len(game.board.move_stack) == 2
+    assert game.board.is_valid()
+
+
+def test_ai_capture_dialogue_names_opponent_piece() -> None:
+    board = chess.Board("4k3/8/8/3p4/8/8/8/3QK3 w - - 0 1")
+
+    def capture_selector(position, legal_moves):
+        capture = next((m for m in legal_moves if position.is_capture(m)), None)
+        return capture if capture else legal_moves[0]
+
+    game = GameSession(
+        capture_selector,
+        board=board,
+        dialogue=ChessDialogue(random.Random(8)),
+    )
+    answer = game.process_message("Qxd5")
+    assert "pawn" in answer.lower()
