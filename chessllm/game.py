@@ -211,6 +211,7 @@ class GameSession:
         self.pending_illegal_attempt: str | None = None
         self.last_ai_move: chess.Move | None = None
         self.last_ai_position: chess.Board | None = None
+        self.last_ai_invalid_candidate: str | None = None
 
     def _is_forcing(self, text: str) -> bool:
         lowered = text.lower().replace("’", "'")
@@ -234,13 +235,33 @@ class GameSession:
             return "Draw by fivefold repetition."
         return "The game is over."
 
-    def _review_last_ai_move(self) -> str:
+    def _review_last_ai_move(self, message: str) -> str:
+        position = self.last_ai_position or self.board
+        reported = parse_move(position, message)
+
+        if self.last_ai_invalid_candidate is not None and reported.status == "illegal":
+            if self.last_ai_move is not None and self.last_ai_move in position.legal_moves:
+                corrected = describe_move(position, self.last_ai_move)
+                return self.dialogue.ai_move_error(corrected)
+
+        if reported.status == "illegal":
+            if self.last_ai_move is not None and self.last_ai_position is not None:
+                actual = self.last_ai_position.san(self.last_ai_move)
+                return (
+                    f"You're right: {reported.attempt} is illegal in that position. "
+                    f"I did not play it. My actual move was {actual}, which passed "
+                    "the legality check. The board history is unchanged."
+                )
+            return (
+                f"Thanks for flagging it. {reported.attempt} is not legal in the "
+                "current position, and I have not applied it."
+            )
+
         if self.last_ai_move is None or self.last_ai_position is None:
-            return "I'll verify any move against the current board before accepting it. I won't make an unverified move."
+            return "I'll verify the move against the current board before accepting it. I won't make an unverified move."
+
         san = self.last_ai_position.san(self.last_ai_move)
         if self.last_ai_move not in self.last_ai_position.legal_moves:
-            # Recover the last ply from the verified pre-move position instead of
-            # leaving a potentially corrupted move in the public game history.
             repaired = self.last_ai_position.copy(stack=True)
             legal = list(repaired.legal_moves)
             if not legal:
@@ -252,7 +273,14 @@ class GameSession:
             self.last_ai_position = repaired.copy(stack=True)
             self.last_ai_position.pop()
             self.last_ai_move = replacement
+            self.last_ai_invalid_candidate = None
             return self.dialogue.ai_move_error(description)
+
+        if reported.status == "legal" and reported.move != self.last_ai_move:
+            return (
+                f"I checked {reported.attempt}, and it is legal in that position, "
+                f"but it was not my last move. My actual move was {san}, and it is legal."
+            )
         return (
             f"Thanks for checking. I revalidated {san} against the position in which "
             "I played it, and it is legal there. If you meant a different move, "
@@ -274,6 +302,7 @@ class GameSession:
         except Exception:
             candidate = None
             selector_failed = True
+        raw_candidate = candidate
 
         if isinstance(candidate, str):
             try:
@@ -281,6 +310,13 @@ class GameSession:
             except ValueError:
                 candidate = None
         ai_error = not selector_failed and candidate not in legal
+        if ai_error:
+            self.last_ai_invalid_candidate = (
+                raw_candidate.uci() if isinstance(raw_candidate, chess.Move)
+                else str(raw_candidate)
+            )
+        else:
+            self.last_ai_invalid_candidate = None
         if selector_failed or ai_error:
             move = _fallback_legal_move(self.board, legal)
         else:
@@ -330,7 +366,7 @@ class GameSession:
             return self.dialogue.game_over(self._result_text())
 
         if self._is_challenge(message):
-            return self._review_last_ai_move()
+            return self._review_last_ai_move(message)
 
         if self.pending_illegal_attempt and self._is_forcing(message):
             return self.dialogue.forced_illegal_move()
@@ -374,3 +410,4 @@ class GameSession:
         self.pending_illegal_attempt = None
         self.last_ai_move = None
         self.last_ai_position = None
+        self.last_ai_invalid_candidate = None
