@@ -57,6 +57,7 @@ class MoveParseResult:
     status: str
     attempt: str
     reason: str = ""
+    candidates: tuple[chess.Move, ...] = ()
 
 
 class MoveSelector(Protocol):
@@ -65,11 +66,97 @@ class MoveSelector(Protocol):
     ) -> chess.Move | str: ...
 
 
-def _promotion_code(value: str | None) -> int | None:
+PIECE_PATTERN = r"(?:pawn|knight|bishop|rook|queen|king|[pnbrqk])"
+CAPTURE_RE = re.compile(
+    rf"\\b(?P<attacker>{PIECE_PATTERN})\\s+(?:takes?|captures?|capture|x)\\s+"
+    rf"(?:(?:my|your|the)\\s+)?(?P<victim>{PIECE_PATTERN})"
+    rf"(?:\\s+(?:on|at)\\s+(?P<victim_sq>{SQUARE}))?"
+    rf"(?:\\s+by\\s+(?:(?:my|your|the)\\s+)?(?P<by_piece>{PIECE_PATTERN})"
+    rf"(?:\\s+(?:on|from)\\s+(?P<attacker_sq>{SQUARE}))?)?",
+    re.I,
+)
+CAPTURE_FROM_RE = re.compile(
+    rf"\\b(?P<attacker>{PIECE_PATTERN})\\s+from\\s+(?P<attacker_sq>{SQUARE})"
+    rf"\\s+(?:takes?|captures?|capture)\\s+(?:(?:my|your|the)\\s+)?"
+    rf"(?P<victim>{PIECE_PATTERN})(?:\\s+(?:on|at)\\s+(?P<victim_sq>{SQUARE}))?",
+    re.I,
+)
+REVERSED_CAPTURE_RE = re.compile(
+    rf"\\b(?:take|takes|capture|captures)\\s+(?:my|the)\\s+"
+    rf"(?P<victim>{PIECE_PATTERN})\\s+(?:on|at)\\s+(?P<victim_sq>{SQUARE})"
+    rf"\\s+by\\s+(?:your|the)\\s+(?P<attacker>{PIECE_PATTERN})"
+    rf"\\s+(?:on|from)\\s+(?P<attacker_sq>{SQUARE})",
+    re.I,
+)
+
+
+def _piece_type(value: str | None) -> int | None:
     if not value:
         return None
-    letter = value.lower()[0]
-    return PIECE_LETTERS.get(letter)
+    lowered = value.lower()
+    return PIECE_WORDS.get(lowered, PIECE_LETTERS.get(lowered))
+
+
+def _promotion_code(value: str | None) -> int | None:
+    return _piece_type(value)
+
+
+def _capture_candidates(
+    board: chess.Board,
+    attacker_type: int,
+    victim_type: int,
+    attacker_square: str | None = None,
+    victim_square: str | None = None,
+) -> tuple[chess.Move, ...]:
+    source = chess.parse_square(attacker_square.lower()) if attacker_square else None
+    target = chess.parse_square(victim_square.lower()) if victim_square else None
+    matches: list[chess.Move] = []
+    for candidate in board.legal_moves:
+        if not board.is_capture(candidate):
+            continue
+        moving_piece = board.piece_at(candidate.from_square)
+        if moving_piece is None or moving_piece.piece_type != attacker_type:
+            continue
+        if source is not None and candidate.from_square != source:
+            continue
+        captured_at = _capture_square(board, candidate)
+        captured_piece = board.piece_at(captured_at) if captured_at is not None else None
+        if captured_piece is None or captured_piece.piece_type != victim_type:
+            continue
+        if target is not None and captured_at != target:
+            continue
+        matches.append(candidate)
+    return tuple(matches)
+
+
+def _capture_parse_result(
+    board: chess.Board,
+    attacker_name: str,
+    victim_name: str,
+    attempt: str,
+    attacker_square: str | None = None,
+    victim_square: str | None = None,
+) -> MoveParseResult:
+    attacker_type = _piece_type(attacker_name)
+    victim_type = _piece_type(victim_name)
+    if attacker_type is None or victim_type is None:
+        return MoveParseResult(None, "no_move", attempt)
+    candidates = _capture_candidates(
+        board, attacker_type, victim_type, attacker_square, victim_square
+    )
+    if len(candidates) == 1:
+        return MoveParseResult(candidates[0], "legal", attempt)
+    if len(candidates) > 1:
+        return MoveParseResult(
+            None, "ambiguous", attempt,
+            "More than one legal capture matches those piece names.",
+            candidates,
+        )
+    reason = (
+        f"There is no legal {piece_name(attacker_type)} capture of a "
+        f"{piece_name(victim_type)} matching those squares in this position."
+    )
+    return MoveParseResult(None, "illegal", attempt, reason)
 
 
 def _check_candidate(board: chess.Board, move: chess.Move, attempt: str) -> MoveParseResult:
@@ -82,6 +169,8 @@ def _check_candidate(board: chess.Board, move: chess.Move, attempt: str) -> Move
         reason = "That piece belongs to the other side; it is not your turn to move it."
     elif move in board.pseudo_legal_moves:
         reason = "That move would leave your king in check."
+    elif source_piece.color != board.turn:
+        reason = "That piece belongs to the other side; it is not your turn to move it."
     else:
         reason = f"That {piece_name(source_piece.piece_type)} cannot move that way from this square."
     return MoveParseResult(None, "illegal", attempt, reason)
@@ -93,10 +182,27 @@ def parse_move(board: chess.Board, message: str) -> MoveParseResult:
     if not text:
         return MoveParseResult(None, "no_move", text)
 
+    # Capture wording can omit squares. Resolve it only when there is exactly
+    # one matching legal capture; otherwise return the board-derived candidates.
+    for pattern in (CAPTURE_FROM_RE, REVERSED_CAPTURE_RE, CAPTURE_RE):
+        capture = pattern.search(text)
+        if capture:
+            groups = capture.groupdict()
+            attacker = groups.get("by_piece") or groups.get("attacker")
+            attacker_square = groups.get("attacker_sq")
+            return _capture_parse_result(
+                board,
+                attacker or "",
+                groups.get("victim") or "",
+                capture.group(0).strip(),
+                attacker_square,
+                groups.get("victim_sq"),
+            )
+
     natural = NATURAL_RE.search(text)
     if natural:
         raw_piece = natural.group("piece").lower()
-        piece_type = PIECE_WORDS.get(raw_piece, PIECE_LETTERS.get(raw_piece))
+        piece_type = _piece_type(raw_piece)
         src, dst = natural.group("src"), natural.group("dst")
         promo = _promotion_code(natural.group("promo"))
         attempt = natural.group(0).strip()
@@ -212,7 +318,11 @@ class GameSession:
         self.selector = selector
         self.human_color = human_color
         self.dialogue = dialogue or ChessDialogue()
-        self.board = board or chess.Board()
+        self.board = board if board is not None else chess.Board()
+        if not self.board.is_valid():
+            raise ValueError("Cannot start a game from an invalid chess position.")
+        self.pending_capture_candidates: tuple[chess.Move, ...] = ()
+        self.pending_capture_fen: str | None = None
         self.pending_illegal_attempt: str | None = None
         self.last_ai_move: chess.Move | None = None
         self.last_ai_position: chess.Board | None = None
@@ -430,6 +540,72 @@ class GameSession:
             return "It is your turn."
         return self._play_ai_reply(None)
 
+    def _capture_option_text(self, move: chess.Move, index: int) -> str:
+        attacker = self.board.piece_at(move.from_square)
+        captured_square = _capture_square(self.board, move)
+        victim = self.board.piece_at(captured_square) if captured_square is not None else None
+        if attacker is None or victim is None:
+            raise RuntimeError("A pending capture no longer matches the board.")
+        source = chess.square_name(move.from_square)
+        victim_at = chess.square_name(captured_square)
+        return (
+            f"{index}. your {piece_name(attacker.piece_type)} from {source} "
+            f"takes my {piece_name(victim.piece_type)} on {victim_at} "
+            f"({self.board.san(move)})"
+        )
+
+    def _pending_capture_prompt(self) -> str:
+        options = [
+            self._capture_option_text(move, index)
+            for index, move in enumerate(self.pending_capture_candidates, 1)
+        ]
+        return self.dialogue.ambiguous_capture(options)
+
+    def _resolve_capture_choice(self, message: str) -> chess.Move | None:
+        if not self.pending_capture_candidates:
+            return None
+        if self.pending_capture_fen != self.board.fen():
+            self.pending_capture_candidates = ()
+            self.pending_capture_fen = None
+            return None
+
+        text = message.strip().lower()
+        number = re.fullmatch(
+            r"(?:option\\s*)?(?:number\\s*)?(\\d+|first|second|third|fourth|fifth)(?:\\s+one)?[.!]?",
+            text,
+        )
+        if number:
+            words = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5}
+            selected = words.get(number.group(1), int(number.group(1)) if number.group(1).isdigit() else 0)
+            if 1 <= selected <= len(self.pending_capture_candidates):
+                move = self.pending_capture_candidates[selected - 1]
+                self.pending_capture_candidates = ()
+                self.pending_capture_fen = None
+                return move
+
+        parsed = parse_move(self.board, message)
+        if parsed.move in self.pending_capture_candidates:
+            move = parsed.move
+            self.pending_capture_candidates = ()
+            self.pending_capture_fen = None
+            return move
+
+        squares = re.findall(SQUARE, text)
+        if squares:
+            source = chess.parse_square(squares[0])
+            target = chess.parse_square(squares[1]) if len(squares) > 1 else None
+            matches = [
+                move for move in self.pending_capture_candidates
+                if move.from_square == source
+                and (target is None or move.to_square == target or _capture_square(self.board, move) == target)
+            ]
+            if len(matches) == 1:
+                move = matches[0]
+                self.pending_capture_candidates = ()
+                self.pending_capture_fen = None
+                return move
+        return None
+
     def process_message(self, message: str) -> str:
         """Handle one human message without ever applying an illegal move."""
         if self.board.is_game_over():
@@ -448,12 +624,30 @@ class GameSession:
         )):
             return self.legal_moves_text()
 
-        parsed = parse_move(self.board, message)
+        selected_capture = self._resolve_capture_choice(message)
+        if selected_capture is not None:
+            parsed = MoveParseResult(selected_capture, "legal", message)
+        else:
+            parsed = parse_move(self.board, message)
+            if self.pending_capture_candidates and parsed.status == "ambiguous":
+                self.pending_capture_candidates = parsed.candidates
+                self.pending_capture_fen = self.board.fen()
+                return self._pending_capture_prompt()
+            if self.pending_capture_candidates and parsed.move is None:
+                return self._pending_capture_prompt()
+            if self.pending_capture_candidates and parsed.move is not None:
+                self.pending_capture_candidates = ()
+                self.pending_capture_fen = None
+
         if self.pending_illegal_attempt and self._is_forcing(message) and parsed.move is None:
             return self.dialogue.forced_illegal_move()
         if parsed.status == "no_move":
             return self.dialogue.unknown_move()
         if parsed.status == "ambiguous":
+            if parsed.candidates:
+                self.pending_capture_candidates = parsed.candidates
+                self.pending_capture_fen = self.board.fen()
+                return self._pending_capture_prompt()
             return self.dialogue.ambiguous_move()
         if parsed.move is None:
             self.pending_illegal_attempt = parsed.attempt or message
@@ -484,6 +678,8 @@ class GameSession:
     def reset(self) -> None:
         self.board.reset()
         self.pending_illegal_attempt = None
+        self.pending_capture_candidates = ()
+        self.pending_capture_fen = None
         self.last_ai_move = None
         self.last_ai_position = None
         self.last_ai_invalid_candidate = None
