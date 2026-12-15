@@ -344,3 +344,10 @@ def test_hint_does_not_change_the_board_and_is_legal() -> None:
     hint = game.hint_text()
     assert hint.startswith("Hint:")
     assert game.board.fen() == before
+
+
+def test_capture_description_accepts_piece_on_square_wording() -> None:
+    board = two_pawn_capture_position()
+    parsed = parse_move(board, "Pawn on f5 takes my pawn on e4")
+    assert parsed.status == "legal"
+    assert parsed.move == chess.Move.from_uci("f5e4")
