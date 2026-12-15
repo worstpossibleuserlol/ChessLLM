@@ -207,6 +207,17 @@ AMBIGUOUS_LINES = [
     "I don't want to guess which piece you mean. Can you add its starting square?",
 ]
 
+CAPTURE_CLARIFY_LINES = [
+    "The wording is unclear. I found these legal captures: {options}. Reply with the option number.",
+    "Hold up — there is more than one matching capture. Did you mean {options}? Choose a number so I don't guess.",
+    "I can see multiple captures matching that description: {options}. Which one are you calling?",
+    "Let's be precise. The legal options are {options}. Reply 1, 2, or the matching starting square.",
+    "That capture description is ambiguous. Here are the actual choices: {options}.",
+    "I won't guess which piece you meant. Choose between {options}.",
+    "Two (or more) pieces can make that capture. Pick one: {options}.",
+    "I found these possibilities on the board: {options}. Which capture did you intend?",
+]
+
 UNKNOWN_MOVE_LINES = [
     "I couldn't identify a move in that message. Try notation like e4, Nf3, or a description like Pawn to e4.",
     "I didn't find a clear move there. Give me a move such as e4, Nf3, or Pawn from e2 to e4.",
@@ -267,6 +278,10 @@ class ChessDialogue:
 
     def ambiguous_move(self) -> str:
         return self.rng.choice(AMBIGUOUS_LINES)
+
+    def ambiguous_capture(self, options: list[str]) -> str:
+        rendered = "; or ".join(options)
+        return self._pick(CAPTURE_CLARIFY_LINES, options=rendered)
 
     def unknown_move(self) -> str:
         return self.rng.choice(UNKNOWN_MOVE_LINES)
