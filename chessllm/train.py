@@ -43,7 +43,7 @@ class TokenBlockDataset(Dataset):
     def __getitem__(self, index: int) -> tuple[torch.Tensor, torch.Tensor]:
         start = index * self.seq_len
         chunk = self.tokens[start : start + self.seq_len + 1]
-        return chunk[:-1], chunk.clone()
+        return chunk[:-1], chunk[:-1]
 
 
 def main() -> None:
@@ -65,6 +65,13 @@ def main() -> None:
     config = ModelConfig.from_json(args.config)
     if not Path(args.tokenizer).exists():
         train_tokenizer([args.data], args.tokenizer, config.vocab_size)
+    tokenizer = load_tokenizer(args.tokenizer)
+    if tokenizer.get_vocab_size() != config.vocab_size:
+        raise ValueError(
+            f"Tokenizer has {tokenizer.get_vocab_size()} tokens but the model config "
+            f"expects {config.vocab_size}. Use a sufficiently large corpus or update "
+            "configs/model.json before training."
+        )
     dataset = TokenBlockDataset(args.data, args.tokenizer, args.seq_len)
     loader = DataLoader(dataset, batch_size=args.batch_size, shuffle=True, drop_last=True)
     if len(loader) == 0:
