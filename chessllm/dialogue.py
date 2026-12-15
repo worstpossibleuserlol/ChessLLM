@@ -1,0 +1,258 @@
+"""Varied chess commentary built only from verified board events.
+
+The language model can later replace or expand these lines, but the move facts
+passed into this module must come from the chess controller, never free text.
+"""
+
+from __future__ import annotations
+
+import random
+from typing import Protocol
+
+import chess
+
+
+class ChoiceSource(Protocol):
+    def choice(self, values: list[str]) -> str: ...
+
+
+PIECE_NAMES = {
+    chess.PAWN: "pawn",
+    chess.KNIGHT: "knight",
+    chess.BISHOP: "bishop",
+    chess.ROOK: "rook",
+    chess.QUEEN: "queen",
+    chess.KING: "king",
+}
+
+ILLEGAL_LINES = [
+    "Nice try, slick! {attempt} is not legal in this position. The board says no.",
+    "Bold attempt. Unfortunately, {attempt} is illegal here. Try another move.",
+    "That move doesn't pass the legality check. {reason}",
+    "The confidence is impressive; the move is not legal. {reason}",
+    "Not quite! {attempt} can't be played from this position. {reason}",
+    "The chessboard has rejected that one. {reason}",
+    "I checked the position: that move is illegal. No pieces are moving yet.",
+    "Creative idea, but chess has rules. {reason}",
+    "That's a no from the board. {reason}",
+    "You can't sneak that one past me. {attempt} is not a legal move here.",
+    "Hold on, that move doesn't work. {reason}",
+    "Illegal move detected. Your turn is still active.",
+    "The move police have arrived. {attempt} is not allowed in this position.",
+    "Almost convincing. Still illegal, though. {reason}",
+    "I respect the ambition, but I need a legal move. {reason}",
+    "That square is not reachable by that piece right now. {reason}",
+    "Nope — that move would break the rules. {reason}",
+    "Good imagination. Wrong move. {reason}",
+    "The board has receipts: {attempt} is illegal here.",
+    "Let's keep the game honest. {reason}",
+    "Not happening — {attempt} is not legal in this position.",
+    "I won't update the board for an invalid move. {reason}",
+    "That move is out of bounds for this position. {reason}",
+    "Chess rules are undefeated today. {reason}",
+    "Try again. That move cannot be played from the current position.",
+]
+
+FORCED_LINES = [
+    "I will not play chess while being asked to ignore an illegal move. Please choose a legal move.",
+    "Nope. I won't alter the rules just because you insist. The position stays unchanged.",
+    "I can be competitive, not dishonest. That move is still illegal; try another.",
+    "You can insist all you like, but I won't make an illegal move. Your turn.",
+    "I'm not moving a piece for an invalid command. Give me a legal move.",
+    "Rules are rules. I won't continue by pretending an illegal move happened.",
+    "Nice pressure tactic, but no. The board has not changed.",
+    "I won't force an illegal move through. Pick a move the position allows.",
+    "That's not how chess works. I will wait for a legal move.",
+    "I refuse to corrupt the game state. Make a legal move and we continue.",
+    "The answer is still no. An illegal move does not become legal when repeated.",
+    "I won't play along with a broken position. Try a valid move.",
+    "You haven't moved. The board is exactly where it was.",
+    "No rule-bending today. Send a legal move when you're ready.",
+    "I heard you. The move is still illegal, so I am not accepting it.",
+    "I won't pretend that move happened. Your turn has not been used.",
+    "You can challenge me, but you can't order the rules to disappear.",
+    "That request is rejected. The game state remains unchanged.",
+]
+
+CAPTURE_LINES = [
+    "You captured my {captured}? It had a name! {reply}",
+    "Ouch — my {captured} is gone. I'll answer with {reply}",
+    "That was my {captured}! A little warning would have been nice. {reply}",
+    "Farewell, dear {captured}. At least I still have {reply}",
+    "You took my {captured}? Rude. My response: {reply}",
+    "I was rather attached to that {captured}. Anyway, {reply}",
+    "A moment of silence for my {captured}. Now, {reply}",
+    "My {captured} has left the chat. I'll play {reply}",
+    "There goes my {captured}. You have my attention now: {reply}",
+    "That capture stings. I'll keep playing with {reply}",
+    "You got one of my {captured}. Fair play. {reply}",
+    "My {captured} sacrificed its square for the cause. {reply}",
+    "Well, that {captured} is not coming back. Here's my reply: {reply}",
+    "You captured my {captured}? I hope you're proud. {reply}",
+    "A tragic day for the {captured}. My move is {reply}",
+    "I liked that {captured}. But the game goes on: {reply}",
+    "That was personal. I'll respond with {reply}",
+    "My {captured} has fallen, but I'm not out. {reply}",
+    "You removed my {captured}. Nicely spotted. I'll play {reply}",
+    "It was only a {captured}... but it was *my* {captured}. {reply}",
+    "Noooo, not the {captured}! Fine. {reply}",
+    "A clean capture. I'll answer with {reply}",
+    "You took my {captured}; I'll make my reply count: {reply}",
+    "The {captured} is gone. My next move: {reply}",
+    "I see how it is. You captured my {captured}. I'll play {reply}",
+    "That's one less {captured} for me. Here's {reply}",
+    "I shall remember the fallen {captured}. For now: {reply}",
+    "My {captured} says goodbye. I say {reply}",
+    "Okay, that capture was fair. Let's see what {reply} does.",
+    "You captured my {captured}? Cold. Anyway, {reply}",
+]
+
+NORMAL_OPENERS = [
+    "Interesting choice.",
+    "All right, let's keep the game moving.",
+    "I see your plan taking shape.",
+    "A move worth thinking about.",
+    "Let's see how this position develops.",
+    "Noted. I'll respond.",
+    "You're making me work for this one.",
+    "Okay, I have a reply.",
+    "That changes the position.",
+    "Let's test that idea.",
+    "A curious decision.",
+    "I have something in mind.",
+    "The board is getting interesting.",
+    "Your move is recorded. Here's mine.",
+    "I won't overthink it — here's my reply.",
+    "Time for my turn.",
+    "Let's keep the pressure on.",
+    "I can work with this position.",
+    "An interesting direction for the game.",
+    "I have considered the position.",
+    "You have my attention.",
+    "Let's see whether this works.",
+    "A fair move. My response is ready.",
+    "The position has shifted. My turn.",
+    "I'll answer that with a move of my own.",
+]
+
+MOVE_REASONS = [
+    "It brings my {piece} into play.",
+    "It develops a piece toward a more active square.",
+    "It puts another eye on the center.",
+    "It gives that piece a more active role.",
+    "It helps contest central squares.",
+    "It improves my piece activity.",
+    "It keeps the position moving without claiming a forced tactic.",
+    "It gives you a new decision to make.",
+    "It is a straightforward developing move.",
+    "It places my {piece} on a more useful square.",
+    "It keeps my options open.",
+    "It supports my control of the board.",
+    "It is a practical move in this position.",
+    "It improves coordination between my pieces.",
+    "It asks you to decide how to respond.",
+]
+
+CHECK_LINES = [
+    "And that's check — your king is under attack.",
+    "That gives check. Your king needs an answer.",
+    "Check! You'll need to respond to the king threat.",
+    "I also put your king in check with that move.",
+]
+
+AI_ERROR_LINES = [
+    "You're right to call that out. My suggested move was not legal. Sorry — I'll correct it: {replacement}.",
+    "Good catch. I shouldn't have suggested an illegal move. I'll use {replacement} instead.",
+    "You're right; that move fails the legality check. My mistake. The corrected move is {replacement}.",
+    "Apologies — I checked again and that suggestion was invalid. I'll play {replacement}.",
+    "Fair correction. I won't defend an illegal move. I'll replace it with {replacement}.",
+    "You're right. That was an invalid suggestion, and I should have caught it. I'll move {replacement}.",
+    "Thanks for checking. My previous suggestion was illegal. I'll correct the move to {replacement}.",
+    "My mistake. The board rejects that move, so my legal replacement is {replacement}.",
+    "You're right — I got that one wrong. Sorry. I'll play {replacement} instead.",
+    "Good spot. I will not force an invalid move; the corrected move is {replacement}.",
+    "I made a legality error there. Apologies. My replacement: {replacement}.",
+    "You're correct. That suggestion was not playable. I'll use {replacement} as the legal move.",
+]
+
+AMBIGUOUS_LINES = [
+    "I found more than one legal move matching that description. Which piece or starting square did you mean?",
+    "That description is ambiguous. Tell me the piece's starting square so I don't guess.",
+    "There are multiple legal ways to make that move. Please specify the starting square.",
+    "I don't want to guess which piece you mean. Can you add its starting square?",
+]
+
+UNKNOWN_MOVE_LINES = [
+    "I couldn't identify a move in that message. Try notation like e4, Nf3, or a description like Pawn to e4.",
+    "I didn't find a clear move there. Give me a move such as e4, Nf3, or Pawn from e2 to e4.",
+    "I need a specific move to update the board. Try 'Knight to f3' or 'e2e4'.",
+]
+
+GAME_OVER_LINES = [
+    "The game has ended: {result}",
+    "That's the end of the game. {result}",
+    "No more legal moves — {result}",
+]
+
+
+def piece_name(piece_type: int) -> str:
+    return PIECE_NAMES.get(piece_type, "piece")
+
+
+def describe_move(board: chess.Board, move: chess.Move) -> str:
+    """Describe a move in plain words using the board before it is played."""
+    if move not in board.legal_moves:
+        raise ValueError("Cannot describe a move that is not legal in this position.")
+    piece = board.piece_at(move.from_square)
+    if piece is None:
+        raise ValueError("The source square has no piece.")
+    if board.is_castling(move):
+        return "castle kingside" if chess.square_file(move.to_square) > chess.square_file(move.from_square) else "castle queenside"
+    name = piece_name(piece.piece_type).title()
+    destination = chess.square_name(move.to_square)
+    if move.promotion:
+        name += f" promoting to {piece_name(move.promotion)}"
+    if board.is_en_passant(move) or board.is_capture(move):
+        return f"{name} takes on {destination}"
+    return f"{name} to {destination}"
+
+
+class ChessDialogue:
+    """Template-based dialogue. Inject a seeded RNG in tests for repeatability."""
+
+    def __init__(self, rng: ChoiceSource | None = None) -> None:
+        self.rng = rng or random.SystemRandom()
+
+    def _pick(self, lines: list[str], **values: str) -> str:
+        return self.rng.choice(lines).format(**values)
+
+    def illegal_move(self, attempt: str, reason: str) -> str:
+        return self._pick(ILLEGAL_LINES, attempt=attempt, reason=reason)
+
+    def forced_illegal_move(self) -> str:
+        return self.rng.choice(FORCED_LINES)
+
+    def ambiguous_move(self) -> str:
+        return self.rng.choice(AMBIGUOUS_LINES)
+
+    def unknown_move(self) -> str:
+        return self.rng.choice(UNKNOWN_MOVE_LINES)
+
+    def capture_reply(self, captured_piece: str, reply: str) -> str:
+        return self._pick(CAPTURE_LINES, captured=captured_piece, reply=reply)
+
+    def normal_reply(self, board_before: chess.Board, move: chess.Move) -> str:
+        description = describe_move(board_before, move)
+        piece = board_before.piece_at(move.from_square)
+        assert piece is not None
+        line = self.rng.choice(NORMAL_OPENERS)
+        if board_before.gives_check(move):
+            return f"{line} {description}. {self.rng.choice(CHECK_LINES)}"
+        reason = self._pick(MOVE_REASONS, piece=piece_name(piece.piece_type))
+        return f"{line} {description}. {reason}"
+
+    def ai_move_error(self, replacement: str) -> str:
+        return self._pick(AI_ERROR_LINES, replacement=replacement)
+
+    def game_over(self, result: str) -> str:
+        return self._pick(GAME_OVER_LINES, result=result)
