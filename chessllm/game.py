@@ -239,8 +239,20 @@ class GameSession:
             return "I'll verify any move against the current board before accepting it. I won't make an unverified move."
         san = self.last_ai_position.san(self.last_ai_move)
         if self.last_ai_move not in self.last_ai_position.legal_moves:
-            replacement = _fallback_legal_move(self.board, list(self.board.legal_moves))
-            return self.dialogue.ai_move_error(describe_move(self.board, replacement))
+            # Recover the last ply from the verified pre-move position instead of
+            # leaving a potentially corrupted move in the public game history.
+            repaired = self.last_ai_position.copy(stack=True)
+            legal = list(repaired.legal_moves)
+            if not legal:
+                return "You're right. I found an invalid move in my history. The game is paused because there is no legal replacement."
+            replacement = _fallback_legal_move(repaired, legal)
+            description = describe_move(repaired, replacement)
+            repaired.push(replacement)
+            self.board = repaired
+            self.last_ai_position = repaired.copy(stack=True)
+            self.last_ai_position.pop()
+            self.last_ai_move = replacement
+            return self.dialogue.ai_move_error(description)
         return (
             f"Thanks for checking. I revalidated {san} against the position in which "
             "I played it, and it is legal there. If you meant a different move, "
@@ -256,24 +268,47 @@ class GameSession:
         if not legal:
             return self.dialogue.game_over(self._result_text())
 
+        selector_failed = False
         try:
             candidate = self.selector(self.board.copy(stack=True), legal)
         except Exception:
             candidate = None
+            selector_failed = True
 
-        ai_error = candidate not in legal
-        if ai_error:
+        if isinstance(candidate, str):
+            try:
+                candidate = chess.Move.from_uci(candidate.strip())
+            except ValueError:
+                candidate = None
+        ai_error = not selector_failed and candidate not in legal
+        if selector_failed or ai_error:
             move = _fallback_legal_move(self.board, legal)
         else:
             move = candidate
 
-        assert isinstance(move, chess.Move)
+        if not isinstance(move, chess.Move) or move not in legal:
+            raise RuntimeError("Internal safety check failed: no verified legal AI move.")
         description = describe_move(self.board, move)
+        ai_capture_square = _capture_square(self.board, move)
+        ai_captured_piece = (
+            self.board.piece_at(ai_capture_square)
+            if ai_capture_square is not None else None
+        )
         if ai_error:
             response = self.dialogue.ai_move_error(description)
+        elif selector_failed:
+            response = self.dialogue.engine_fallback(description)
         elif captured_by_human is not None:
             response = self.dialogue.capture_reply(
                 piece_name(captured_by_human.piece_type), description
+            )
+            if ai_captured_piece is not None:
+                response += " " + self.dialogue.ai_capture_reply(
+                    piece_name(ai_captured_piece.piece_type), description
+                )
+        elif ai_captured_piece is not None:
+            response = self.dialogue.ai_capture_reply(
+                piece_name(ai_captured_piece.piece_type), description
             )
         else:
             response = self.dialogue.normal_reply(self.board, move)
