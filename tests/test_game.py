@@ -169,3 +169,27 @@ def test_ai_capture_dialogue_names_opponent_piece() -> None:
     )
     answer = game.process_message("Kf2")
     assert "pawn" in answer.lower()
+
+
+def test_challenge_to_specific_illegal_ai_candidate_gets_apology_and_correction() -> None:
+    def bad_selector(board, legal_moves):
+        return chess.Move.from_uci("e2e5")
+
+    game = GameSession(
+        bad_selector,
+        dialogue=ChessDialogue(random.Random(12)),
+    )
+    game.process_message("e4")
+    before = game.board.fen()
+    answer = game.process_message("Hey! Pawn to f5 is illegal!")
+    assert "sorry" in answer.lower() or "mistake" in answer.lower() or "right" in answer.lower()
+    assert "pawn to" in answer.lower() or "knight to" in answer.lower() or "bishop to" in answer.lower()
+    assert game.board.fen() == before
+
+
+def test_wrong_challenge_does_not_make_controller_admit_a_false_error() -> None:
+    game = session()
+    game.process_message("e4")
+    answer = game.process_message("Hey! Pawn to f5 is illegal!")
+    assert "did not play it" in answer.lower() or "revalidated" in answer.lower()
+    assert "sorry" not in answer.lower()
