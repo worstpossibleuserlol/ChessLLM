@@ -397,6 +397,39 @@ class GameSession:
             response += f" {self._result_text()}"
         return response
 
+    def legal_moves_text(self) -> str:
+        """Return legal moves generated from the current position."""
+        if self.board.turn != self.human_color:
+            return "It's my turn right now. Please wait for my reply."
+        moves = sorted(self.board.san(move) for move in self.board.legal_moves)
+        if not moves:
+            return self.dialogue.game_over(self._result_text())
+        return "Legal moves in this position: " + ", ".join(moves)
+
+    def move_history_text(self) -> str:
+        """Return the played move history, formatted from the board's move stack."""
+        if not self.board.move_stack:
+            return "No moves have been played yet."
+        cursor = self.board.root()
+        entries: list[str] = []
+        for move in self.board.move_stack:
+            prefix = (
+                f"{cursor.fullmove_number}. "
+                if cursor.turn == chess.WHITE
+                else f"{cursor.fullmove_number}... "
+            )
+            entries.append(prefix + cursor.san(move))
+            cursor.push(move)
+        return "Move history: " + " ".join(entries)
+
+    def play_engine_turn(self) -> str:
+        """Play the engine's move when it is the engine side to move."""
+        if self.board.is_game_over():
+            return self.dialogue.game_over(self._result_text())
+        if self.board.turn == self.human_color:
+            return "It is your turn."
+        return self._play_ai_reply(None)
+
     def process_message(self, message: str) -> str:
         """Handle one human message without ever applying an illegal move."""
         if self.board.is_game_over():
@@ -405,13 +438,19 @@ class GameSession:
         if self._is_challenge(message):
             return self._review_last_ai_move(message)
 
-        if self.pending_illegal_attempt and self._is_forcing(message):
-            return self.dialogue.forced_illegal_move()
-
         if self.board.turn != self.human_color:
             return "It's my turn right now. Please wait for my reply before sending another move."
 
+        lowered = message.lower()
+        if any(phrase in lowered for phrase in (
+            "what moves can i play", "what are my legal moves",
+            "show legal moves", "list legal moves", "which moves are legal",
+        )):
+            return self.legal_moves_text()
+
         parsed = parse_move(self.board, message)
+        if self.pending_illegal_attempt and self._is_forcing(message) and parsed.move is None:
+            return self.dialogue.forced_illegal_move()
         if parsed.status == "no_move":
             return self.dialogue.unknown_move()
         if parsed.status == "ambiguous":
