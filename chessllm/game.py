@@ -1,0 +1,335 @@
+"""Chess game controller with strict legal-move validation.
+
+All moves are checked against python-chess before the board state is changed.
+The dialogue layer never decides whether a move is legal.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import Callable, Protocol, Sequence
+
+import chess
+
+from chessllm.dialogue import ChessDialogue, describe_move, piece_name
+
+
+PIECE_WORDS = {
+    "pawn": chess.PAWN,
+    "knight": chess.KNIGHT,
+    "bishop": chess.BISHOP,
+    "rook": chess.ROOK,
+    "queen": chess.QUEEN,
+    "king": chess.KING,
+}
+PIECE_LETTERS = {
+    "p": chess.PAWN, "n": chess.KNIGHT, "b": chess.BISHOP,
+    "r": chess.ROOK, "q": chess.QUEEN, "k": chess.KING,
+}
+SQUARE = r"[a-h][1-8]"
+UCI_RE = re.compile(rf"(?<![a-z0-9])({SQUARE}{SQUARE}[qrbn]?)(?![a-z0-9])", re.I)
+NATURAL_RE = re.compile(
+    rf"\b(?P<piece>pawn|knight|bishop|rook|queen|king|[pnbrqk])\b"
+    rf"(?:\s+from\s+(?P<src>{SQUARE}))?\s*"
+    rf"(?:to|takes?|captures?|capture|x)\s+(?P<dst>{SQUARE})"
+    rf"(?:\s+(?:promote\s+to\s+)?(?P<promo>queen|rook|bishop|knight|q|r|b|n))?",
+    re.I,
+)
+SOURCE_DEST_RE = re.compile(rf"\b(?P<src>{SQUARE})\s*(?:to|[-x])\s*(?P<dst>{SQUARE})(?:\s*=?\s*(?P<promo>[qrbn]))?\b", re.I)
+SAN_RE = re.compile(r"(?<![A-Za-z0-9])(?:O-O-O|O-O|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?)(?![A-Za-z0-9])", re.I)
+
+FORCE_WORDS = (
+    "i don't care", "i do not care", "do it anyway", "just do it",
+    "force it", "i said", "ignore the rules", "ignore rules",
+    "play it anyway", "make it happen", "i insist", "stop refusing",
+)
+CHALLENGE_WORDS = (
+    "that's illegal", "that is illegal", "illegal move", "invalid move",
+    "not legal", "isn't legal", "is not legal", "you can't move",
+    "you cannot move", "illegal!",
+)
+
+
+@dataclass(frozen=True)
+class MoveParseResult:
+    move: chess.Move | None
+    status: str
+    attempt: str
+    reason: str = ""
+
+
+class MoveSelector(Protocol):
+    def __call__(
+        self, board: chess.Board, legal_moves: Sequence[chess.Move]
+    ) -> chess.Move | str: ...
+
+
+def _promotion_code(value: str | None) -> int | None:
+    if not value:
+        return None
+    letter = value.lower()[0]
+    return PIECE_LETTERS.get(letter)
+
+
+def _check_candidate(board: chess.Board, move: chess.Move, attempt: str) -> MoveParseResult:
+    if move in board.legal_moves:
+        return MoveParseResult(move, "legal", attempt)
+    if move in board.pseudo_legal_moves:
+        reason = "That move would leave your king in check."
+    else:
+        reason = "That piece cannot make that move from the current position."
+    return MoveParseResult(None, "illegal", attempt, reason)
+
+
+def parse_move(board: chess.Board, message: str) -> MoveParseResult:
+    """Parse SAN, UCI, or plain wording such as 'Pawn to e4'."""
+    text = message.strip()
+    if not text:
+        return MoveParseResult(None, "no_move", text)
+
+    natural = NATURAL_RE.search(text)
+    if natural:
+        raw_piece = natural.group("piece").lower()
+        piece_type = PIECE_WORDS.get(raw_piece, PIECE_LETTERS.get(raw_piece))
+        src, dst = natural.group("src"), natural.group("dst")
+        promo = _promotion_code(natural.group("promo"))
+        attempt = natural.group(0).strip()
+        target = chess.parse_square(dst.lower())
+
+        if src:
+            move = chess.Move(
+                chess.parse_square(src.lower()), target, promotion=promo
+            )
+            return _check_candidate(board, move, attempt)
+
+        legal_matches = [
+            move for move in board.legal_moves
+            if board.piece_type_at(move.from_square) == piece_type
+            and move.to_square == target
+            and (promo is None or move.promotion == promo)
+        ]
+        if len(legal_matches) == 1:
+            return MoveParseResult(legal_matches[0], "legal", attempt)
+        if len(legal_matches) > 1:
+            return MoveParseResult(None, "ambiguous", attempt)
+        pseudo_matches = [
+            move for move in board.pseudo_legal_moves
+            if board.piece_type_at(move.from_square) == piece_type
+            and move.to_square == target
+        ]
+        reason = (
+            "That move would leave your king in check."
+            if pseudo_matches
+            else f"No {piece_name(piece_type)} has a legal move to {dst.lower()} in this position."
+        )
+        return MoveParseResult(None, "illegal", attempt, reason)
+
+    source_dest = SOURCE_DEST_RE.search(text)
+    if source_dest:
+        src = chess.parse_square(source_dest.group("src").lower())
+        dst = chess.parse_square(source_dest.group("dst").lower())
+        promo = _promotion_code(source_dest.group("promo"))
+        move = chess.Move(src, dst, promotion=promo)
+        return _check_candidate(board, move, source_dest.group(0))
+
+    uci_match = UCI_RE.search(text)
+    if uci_match:
+        token = uci_match.group(1).lower()
+        try:
+            move = chess.Move.from_uci(token)
+        except ValueError:
+            return MoveParseResult(None, "illegal", token, "That is not valid UCI move notation.")
+        return _check_candidate(board, move, token)
+
+    for token in SAN_RE.findall(text):
+        san = token.replace("0", "O")
+        try:
+            move = board.parse_san(san)
+            if move in board.legal_moves:
+                return MoveParseResult(move, "legal", token)
+        except ValueError:
+            # Try other notation-like tokens in the same message before reporting.
+            continue
+        return MoveParseResult(None, "illegal", token, "That notation does not describe a legal move here.")
+
+    return MoveParseResult(None, "no_move", text)
+
+
+def _capture_square(board: chess.Board, move: chess.Move) -> int | None:
+    if not board.is_capture(move):
+        return None
+    if board.is_en_passant(move):
+        return move.to_square - 8 if board.turn == chess.WHITE else move.to_square + 8
+    return move.to_square
+
+
+def _fallback_legal_move(board: chess.Board, legal_moves: Sequence[chess.Move]) -> chess.Move:
+    """Emergency legal fallback only; this is not a substitute for engine analysis."""
+    if not legal_moves:
+        raise ValueError("No legal moves are available.")
+    piece_values = {
+        chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3,
+        chess.ROOK: 5, chess.QUEEN: 9, chess.KING: 0,
+    }
+
+    def score(move: chess.Move) -> tuple[int, int, int, int]:
+        captured_square = _capture_square(board, move)
+        captured = board.piece_at(captured_square) if captured_square is not None else None
+        captured_value = piece_values[captured.piece_type] if captured else 0
+        promotion_value = piece_values.get(move.promotion, 0)
+        check_value = int(board.gives_check(move))
+        center_distance = abs(3.5 - chess.square_file(move.to_square)) + abs(
+            3.5 - chess.square_rank(move.to_square)
+        )
+        centrality = int(7 - center_distance)
+        return (captured_value, promotion_value, check_value, centrality)
+
+    return max(legal_moves, key=score)
+
+
+class GameSession:
+    """One human-vs-engine game. Human is White by default."""
+
+    def __init__(
+        self,
+        selector: MoveSelector,
+        human_color: chess.Color = chess.WHITE,
+        dialogue: ChessDialogue | None = None,
+        board: chess.Board | None = None,
+    ) -> None:
+        self.selector = selector
+        self.human_color = human_color
+        self.dialogue = dialogue or ChessDialogue()
+        self.board = board or chess.Board()
+        self.pending_illegal_attempt: str | None = None
+        self.last_ai_move: chess.Move | None = None
+        self.last_ai_position: chess.Board | None = None
+
+    def _is_forcing(self, text: str) -> bool:
+        lowered = text.lower().replace("’", "'")
+        return any(phrase in lowered for phrase in FORCE_WORDS)
+
+    def _is_challenge(self, text: str) -> bool:
+        lowered = text.lower().replace("’", "'")
+        return any(phrase in lowered for phrase in CHALLENGE_WORDS)
+
+    def _result_text(self) -> str:
+        if self.board.is_checkmate():
+            winner = "White" if self.board.turn == chess.BLACK else "Black"
+            return f"Checkmate. {winner} wins."
+        if self.board.is_stalemate():
+            return "Draw by stalemate."
+        if self.board.is_insufficient_material():
+            return "Draw by insufficient material."
+        if self.board.is_seventyfive_moves():
+            return "Draw by the seventy-five-move rule."
+        if self.board.is_fivefold_repetition():
+            return "Draw by fivefold repetition."
+        return "The game is over."
+
+    def _review_last_ai_move(self) -> str:
+        if self.last_ai_move is None or self.last_ai_position is None:
+            return "I'll verify any move against the current board before accepting it. I won't make an unverified move."
+        san = self.last_ai_position.san(self.last_ai_move)
+        if self.last_ai_move not in self.last_ai_position.legal_moves:
+            replacement = _fallback_legal_move(self.board, list(self.board.legal_moves))
+            return self.dialogue.ai_move_error(describe_move(self.board, replacement))
+        return (
+            f"Thanks for checking. I revalidated {san} against the position in which "
+            "I played it, and it is legal there. If you meant a different move, "
+            "tell me its notation and I'll check that exact move."
+        )
+
+    def _play_ai_reply(self, captured_by_human: chess.Piece | None) -> str:
+        if self.board.is_game_over(claim_draw=True):
+            return self.dialogue.game_over(self._result_text())
+
+        before = self.board.copy(stack=True)
+        legal = list(self.board.legal_moves)
+        if not legal:
+            return self.dialogue.game_over(self._result_text())
+
+        try:
+            candidate = self.selector(self.board.copy(stack=True), legal)
+        except Exception:
+            candidate = None
+
+        ai_error = candidate not in legal
+        if ai_error:
+            move = _fallback_legal_move(self.board, legal)
+        else:
+            move = candidate
+
+        assert isinstance(move, chess.Move)
+        description = describe_move(self.board, move)
+        if ai_error:
+            response = self.dialogue.ai_move_error(description)
+        elif captured_by_human is not None:
+            response = self.dialogue.capture_reply(
+                piece_name(captured_by_human.piece_type), description
+            )
+        else:
+            response = self.dialogue.normal_reply(self.board, move)
+
+        self.last_ai_position = before
+        self.last_ai_move = move
+        self.board.push(move)
+
+        if self.board.is_checkmate():
+            winner = "Black" if self.board.turn == chess.WHITE else "White"
+            response += f" Checkmate — {winner} wins."
+        elif self.board.is_game_over(claim_draw=True):
+            response += f" {self._result_text()}"
+        return response
+
+    def process_message(self, message: str) -> str:
+        """Handle one human message without ever applying an illegal move."""
+        if self.board.is_game_over(claim_draw=True):
+            return self.dialogue.game_over(self._result_text())
+
+        if self._is_challenge(message):
+            return self._review_last_ai_move()
+
+        if self.pending_illegal_attempt and self._is_forcing(message):
+            return self.dialogue.forced_illegal_move()
+
+        if self.board.turn != self.human_color:
+            return "It's my turn right now. Please wait for my reply before sending another move."
+
+        parsed = parse_move(self.board, message)
+        if parsed.status == "no_move":
+            return self.dialogue.unknown_move()
+        if parsed.status == "ambiguous":
+            return self.dialogue.ambiguous_move()
+        if parsed.move is None:
+            self.pending_illegal_attempt = parsed.attempt or message
+            if self._is_forcing(message):
+                return self.dialogue.forced_illegal_move()
+            attempt = parsed.attempt or "That move"
+            return self.dialogue.illegal_move(attempt, parsed.reason)
+
+        human_move = parsed.move
+        captured_square = _capture_square(self.board, human_move)
+        captured_piece = (
+            self.board.piece_at(captured_square)
+            if captured_square is not None else None
+        )
+        # Final independent assertion at the mutation boundary.
+        if human_move not in self.board.legal_moves:
+            self.pending_illegal_attempt = parsed.attempt
+            return self.dialogue.illegal_move(
+                parsed.attempt, "The move failed the final legality check."
+            )
+
+        self.board.push(human_move)
+        self.pending_illegal_attempt = None
+        if self.board.is_game_over(claim_draw=True):
+            return self.dialogue.game_over(self._result_text())
+        return self._play_ai_reply(captured_piece)
+
+    def reset(self) -> None:
+        self.board.reset()
+        self.pending_illegal_attempt = None
+        self.last_ai_move = None
+        self.last_ai_position = None
