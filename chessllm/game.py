@@ -424,8 +424,6 @@ class GameSession:
             self.last_ai_position.pop()
             self.last_ai_move = replacement
             self.last_ai_invalid_candidate = None
-        self.resigned_by = None
-        self.draw_claimed = False
             return self.dialogue.ai_move_error(description)
 
         if reported.status == "legal" and reported.move != self.last_ai_move:
@@ -574,6 +572,8 @@ class GameSession:
         self.last_ai_move = None
         self.last_ai_position = None
         self.last_ai_invalid_candidate = None
+        self.resigned_by = None
+        self.draw_claimed = False
         self.resigned_by = None
         self.draw_claimed = False
         return "The last move or turn has been undone. The board and move history are updated."
