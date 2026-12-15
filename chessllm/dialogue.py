@@ -135,23 +135,25 @@ NORMAL_OPENERS = [
     "I'll answer that with a move of my own.",
 ]
 
-MOVE_REASONS = [
-    "It brings my {piece} into play.",
-    "It develops a piece toward a more active square.",
-    "It puts another eye on the center.",
-    "It gives that piece a more active role.",
-    "It helps contest central squares.",
-    "It improves my piece activity.",
-    "It keeps the position moving without claiming a forced tactic.",
-    "It gives you a new decision to make.",
-    "It is a straightforward developing move.",
-    "It places my {piece} on a more useful square.",
-    "It keeps my options open.",
-    "It supports my control of the board.",
-    "It is a practical move in this position.",
-    "It improves coordination between my pieces.",
-    "It asks you to decide how to respond.",
-]
+def factual_move_reason(board: chess.Board, move: chess.Move) -> str:
+    """Explain only basic positional facts that can be read from this move."""
+    piece = board.piece_at(move.from_square)
+    if piece is None:
+        raise ValueError("The source square has no piece.")
+    name = piece_name(piece.piece_type)
+    destination = chess.square_name(move.to_square)
+    file_index = chess.square_file(move.to_square)
+    rank_index = chess.square_rank(move.to_square)
+
+    if piece.piece_type == chess.PAWN and file_index in (3, 4) and rank_index in (3, 4):
+        return "This pawn is moving into one of the central squares."
+    if piece.piece_type in (chess.KNIGHT, chess.BISHOP):
+        home_rank = 0 if piece.color == chess.WHITE else 7
+        if chess.square_rank(move.from_square) == home_rank:
+            return f"I'm developing my {name} away from its starting square."
+    if 2 <= file_index <= 5 and 2 <= rank_index <= 5:
+        return f"My {name} is moving toward the center."
+    return f"I'm placing my {name} on {destination}; let's see how you respond."
 
 CHECK_LINES = [
     "And that's check — your king is under attack.",
@@ -279,7 +281,7 @@ class ChessDialogue:
         line = self.rng.choice(NORMAL_OPENERS)
         if board_before.gives_check(move):
             return f"{line} {description}. {self.rng.choice(CHECK_LINES)}"
-        reason = self._pick(MOVE_REASONS, piece=piece_name(piece.piece_type))
+        reason = factual_move_reason(board_before, move)
         return f"{line} {description}. {reason}"
 
     def ai_move_error(self, replacement: str) -> str:
