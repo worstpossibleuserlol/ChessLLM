@@ -108,7 +108,6 @@ class UciMoveSelector:
 def _start_game(
     selector: UciMoveSelector,
     human_color: chess.Color,
-    tried_early_black_move: bool = False,
     first_move: str | None = None,
 ) -> None:
     session = GameSession(selector, human_color)
@@ -234,7 +233,6 @@ def main() -> None:
             _start_game(
                 selector,
                 choice.human_color,
-                tried_early_black_move=choice.tried_to_move_before_white,
                 first_move=choice.first_move,
             )
         else:
