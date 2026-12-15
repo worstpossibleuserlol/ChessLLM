@@ -240,8 +240,29 @@ class GameSession:
         reported = parse_move(position, message)
 
         if self.last_ai_invalid_candidate is not None and reported.status == "illegal":
-            if self.last_ai_move is not None and self.last_ai_move in position.legal_moves:
-                corrected = describe_move(position, self.last_ai_move)
+            candidate_matches = False
+            try:
+                invalid_candidate = chess.Move.from_uci(self.last_ai_invalid_candidate)
+                natural_claim = NATURAL_RE.search(message)
+                coordinate_claim = SOURCE_DEST_RE.search(message)
+                if natural_claim:
+                    claimed_target = chess.parse_square(natural_claim.group("dst").lower())
+                    candidate_matches = invalid_candidate.to_square == claimed_target
+                elif coordinate_claim:
+                    claimed_source = chess.parse_square(coordinate_claim.group("src").lower())
+                    claimed_target = chess.parse_square(coordinate_claim.group("dst").lower())
+                    candidate_matches = (
+                        invalid_candidate.from_square == claimed_source
+                        and invalid_candidate.to_square == claimed_target
+                    )
+                else:
+                    candidate_matches = (
+                        reported.attempt.lower() == self.last_ai_invalid_candidate.lower()
+                    )
+            except ValueError:
+                candidate_matches = False
+            if candidate_matches and self.last_ai_move is not None and self.last_ai_position is not None:
+                corrected = describe_move(self.last_ai_position, self.last_ai_move)
                 return self.dialogue.ai_move_error(corrected)
 
         if reported.status == "illegal":
