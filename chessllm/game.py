@@ -76,7 +76,7 @@ CAPTURE_RE = re.compile(
     re.I,
 )
 CAPTURE_FROM_RE = re.compile(
-    rf"\b(?P<attacker>{PIECE_PATTERN})\s+from\s+(?P<attacker_sq>{SQUARE})"
+    rf"\b(?P<attacker>{PIECE_PATTERN})\s+(?:from|on)\s+(?P<attacker_sq>{SQUARE})"
     rf"\s+(?:takes?|captures?|capture)\s+(?:(?:my|your|the)\s+)?"
     rf"(?P<victim>{PIECE_PATTERN})(?:\s+(?:on|at)\s+(?P<victim_sq>{SQUARE}))?",
     re.I,
