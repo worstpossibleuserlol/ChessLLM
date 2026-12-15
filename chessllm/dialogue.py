@@ -250,10 +250,18 @@ class ChessDialogue:
         return self.rng.choice(lines).format(**values)
 
     def illegal_move(self, attempt: str, reason: str) -> str:
-        return self._pick(ILLEGAL_LINES, attempt=attempt, reason=reason)
+        line = self._pick(ILLEGAL_LINES, attempt=attempt, reason=reason)
+        lowered = line.lower()
+        if "illegal" not in lowered and "not legal" not in lowered:
+            line = "Illegal move: " + line
+        return line
 
     def forced_illegal_move(self) -> str:
-        return self.rng.choice(FORCED_LINES)
+        line = self.rng.choice(FORCED_LINES)
+        lowered = line.lower()
+        if not any(token in lowered for token in ("will not", "won't", "refuse")):
+            line = "I will not accept that illegal move. " + line
+        return line
 
     def ambiguous_move(self) -> str:
         return self.rng.choice(AMBIGUOUS_LINES)
