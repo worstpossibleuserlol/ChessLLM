@@ -16,9 +16,12 @@ It should discuss positions, recognize notation, follow game history, explain pl
 - Byte-level BPE tokenizer training and a JSONL pretraining pipeline.
 - Basic local model inference CLI.
 - `python-chess`-based game controller that validates every player and engine move against the current position.
-- Natural move input: SAN (such as `e4` or `Nf3`), UCI (such as `e2e4`), and plain wording (such as `Pawn to e4`).
+- A welcome conversation with yes/no responses, side selection, and a correct White-first opening flow.
+- Natural move input: SAN (such as `e4` or `Nf3`), UCI (such as `e2e4`), plain wording (such as `Pawn to e4`), and natural capture descriptions.
+- Ambiguous captures are resolved from the legal move list. The game lists concrete source and target squares and waits for the player to choose rather than guessing.
 - Varied dialogue banks for illegal moves, repeated/forced illegal moves, captures, ordinary replies, and corrections when a move selector returns an invalid move.
-- A seed set of 30 authored chess dialogue examples in `data/dialogue-seed.jsonl`.
+- A seed set of authored chess dialogue examples in `data/dialogue-seed.jsonl`.
+- Verified engine hint, undo, resignation, claimable draw, legal move listing, and move history commands.
 - Automated tests for move parsing, illegal move rejection, persistence of board state, captures, and invalid engine suggestions.
 
 The configured architecture contains **149,696,256 trainable parameters** (approximately 150M).
@@ -51,7 +54,7 @@ Install the PyTorch build appropriate for your machine from the official PyTorch
 
 ## Play a game
 
-Install a UCI-compatible chess engine separately, then provide its executable path:
+Install a UCI-compatible chess engine separately, then provide its executable path. The default configuration requests a 2800 UCI rating limit only when the selected engine exposes a compatible `UCI_Elo` and `UCI_LimitStrength` option. This is an engine setting, not a measured Elo rating for ChessLLM-150M and not a guarantee of 2800 playing strength:
 
 ```bash
 python -m chessllm.play --engine /path/to/your/uci-engine
@@ -60,11 +63,13 @@ python -m chessllm.play --engine /path/to/your/uci-engine
 Optional settings:
 
 - `--human white|black`: choose your color (default: white).
-- `--think-time 0.25`: seconds per engine move (default: 0.25).
+- `--think-time 1.0`: seconds per engine move (default: 1.0).
+- `--target-elo 2800`: request the engine's UCI Elo limit when supported; set to `0` to leave default engine strength unchanged.
+- `--threads N` and `--hash-mb N`: configure engine resources when supported.
 
 In the game, enter moves such as `e4`, `Nf3`, `e2e4`, or `Pawn to e4`.
 
-Commands: `/help`, `/board`, `/fen`, `/legal` (show verified legal moves), `/history`, `/reset`, and `/quit`. You can also ask in plain English, "What moves can I play?"
+Commands: `/help`, `/board`, `/fen`, `/legal`, `/history`, `/hint`, `/undo`, `/new`, `/draw`, `/resign`, and `/quit`. You can also ask in plain English, "What moves can I play?"
 
 ### Illegal-move behavior
 
@@ -103,7 +108,7 @@ python -m chessllm.chat --checkpoint checkpoints/chessllm/step-1000.pt
 pytest
 ```
 
-The tests need the dependencies from `pyproject.toml`. They have been added to the repository, but must be run in a Python environment before this project can claim a passing test status.
+The GitHub Actions workflow compiles the game code and runs the chess-controller, onboarding, and tokenizer tests.
 
 ## Still planned
 
@@ -112,6 +117,8 @@ The tests need the dependencies from `pyproject.toml`. They have been added to t
 3. Training the dialogue model to generate natural commentary from verified structured game facts.
 4. GGUF conversion and local inference support.
 5. Deeper evaluation of move quality separately from move legality.
+6. Train ChessLLM-150M to generate its own dialogue conditioned on verified board facts; current play mode still uses varied templates.
+7. Add larger opening, endgame, and positional evaluation benchmarks.
 
 ## License
 
